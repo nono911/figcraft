@@ -1423,6 +1423,13 @@ fn contains_emoji(s: &str) -> bool {
 
 fn short_label_ends_with_period(s: &str) -> bool {
     let s = s.trim_end();
+    // Thai month abbreviations carry a final abbreviation point even on a
+    // chart axis. Stripping it would corrupt the label. A sentence or an
+    // extra full stop after the abbreviation still goes through the rule.
+    if matches!(s.trim_start(), "ม.ค." | "ก.พ." | "มี.ค." | "เม.ย." | "พ.ค." | "มิ.ย." | "ก.ค." | "ส.ค." | "ก.ย." | "ต.ค." | "พ.ย." | "ธ.ค.")
+    {
+        return false;
+    }
     let body = s.trim_end_matches(['.', '。']).trim_end();
     if body == s || body.is_empty() {
         return false;
@@ -1440,4 +1447,19 @@ fn is_default_name(name: &str) -> bool {
     const KINDS: [&str; 13] =
         ["Frame", "Rectangle", "Ellipse", "Group", "Text", "Component", "Section", "Vector", "Line", "Polygon", "Star", "Slice", "Boolean"];
     KINDS.contains(&word) && !number.is_empty() && number.chars().all(|c| c.is_ascii_digit())
+}
+
+#[cfg(test)]
+mod punctuation_tests {
+    use super::short_label_ends_with_period;
+    #[test]
+    fn thai_calendar_labels_keep_their_abbreviation_points() {
+        for label in ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", " ธ.ค. "]
+        {
+            assert!(!short_label_ends_with_period(label));
+        }
+        for label in ["ยืนยัน.", "Save.", "ก.ค..", "เสร็จแล้ว。"] {
+            assert!(short_label_ends_with_period(label));
+        }
+    }
 }

@@ -254,3 +254,13 @@ fn icons_that_dont_render_are_shaped_once_not_forever() {
     assert!(built.is_empty(), "no icon had a shape");
     assert!(ready().is_some_and(|s| s.is_empty()), "the empty result is kept");
 }
+
+#[test]
+fn invalid_icon_paths_and_tampered_packages_are_rejected() {
+    let actions: std::collections::BTreeMap<String, Vec<String>> = serde_json::from_str(include_str!("button_icons.json")).unwrap();
+    for (name, alternatives) in &actions {
+        assert!(super::is_name(name) && alternatives.iter().all(|s| super::is_name(s)));
+    }
+    assert!(super::resolve("../edit", "regular").is_none());
+    assert!(super::verify(&LIBRARIES[0], vec![0; LIBRARIES[0].size as usize]).is_err());
+}

@@ -1,0 +1,81 @@
+[
+  {
+    "file": "summit.jpg",
+    "label": "Karst mountains at sunrise",
+    "title": "Wooden walkway leading to a hut with straw roof in front of karst mountains with mist, at sunrise, Vang Vieng, Laos",
+    "author": "Basile Morin",
+    "url": "https://commons.wikimedia.org/wiki/File:Wooden_walkway_leading_to_a_hut_with_straw_roof_in_front_of_karst_mountains_with_mist,_at_sunrise,_Vang_Vieng,_Laos.jpg",
+    "version": "Commons revision 1304435576, file version 2020-08-21",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "changes": "Resized to 1600 pixels wide, recompressed and metadata removed."
+  },
+  {
+    "file": "suite.jpg",
+    "label": "Poolside suite",
+    "title": "DSC_8562: A luxurious bedroom opens onto a private deck with lounge chairs overlooking a serene pool and ornate fountain, blending elegant indoor decor with tranquil outdoor scenery.",
+    "author": "Pattaya Patrol",
+    "url": "https://www.flickr.com/photos/pattayapatrol/54298416058/",
+    "version": "Flickr photo 54298416058, published 2025-01-31",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "changes": "Downloaded 1024-pixel source rendition, recompressed and metadata removed."
+  },
+  {
+    "file": "villa.jpg",
+    "label": "Villa at blue hour",
+    "title": "Koh Samui Luxury Villa Interior",
+    "author": "ChrisWDD",
+    "url": "https://commons.wikimedia.org/wiki/File:Koh_Samui_Luxury_Villa_Interior.jpg",
+    "version": "Commons revision 707066069, file version 2016-04-28",
+    "license": "CC-BY-SA-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "changes": "Cropped to focus on terrace, recompressed and metadata removed."
+  },
+  {
+    "file": "workspace.jpg",
+    "label": "Shared workspace",
+    "title": "Modern Coworking Space – Productivity in Motion",
+    "author": "Thesocialtalks",
+    "url": "https://commons.wikimedia.org/wiki/File:Modern_Coworking_Space_%E2%80%93_Productivity_in_Motion.jpg",
+    "version": "Commons revision 1173803186, file version 2025-05-25",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "changes": "Cropped date stamp from bottom, recompressed and metadata removed."
+  },
+  {
+    "file": "team.jpg",
+    "label": "Double seminar room",
+    "title": "Double seminar room setup",
+    "author": "ESO/M.Zamani",
+    "url": "https://www.eso.org/public/images/KH9A1502-CC/",
+    "version": "Image KH9A1502-CC, 2018-06-13 screensize JPEG",
+    "license": "CC-BY-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "changes": "Source screensize rendition, metadata removed with lossless JPEG transcoding.",
+    "notice": "Display the full credit ESO/M.Zamani clearly alongside the image or in a prominent asset credits panel. ESO usage policy https://www.eso.org/public/outreach/copyright/."
+  },
+  {
+    "file": "safety.jpg",
+    "label": "Safety equipment",
+    "title": "A culture of safety [Image 14 of 22]",
+    "author": "Michel Sauret, U.S. Army Corps of Engineers Pittsburgh District, via DVIDS",
+    "url": "https://www.dvidshub.net/image/6682713/culture-safety",
+    "version": "Photo ID 6682713, 2021-06-08, 1000-pixel rendition",
+    "license": "LicenseRef-Public-Domain",
+    "licenseUrl": "https://www.dvidshub.net/about/copyright",
+    "changes": "Recompressed and metadata removed.",
+    "notice": "The appearance of U.S. Department of Defense (DoD) visual information does not imply or constitute DoD endorsement."
+  },
+  {
+    "file": "product.jpg",
+    "label": "Glass perfume bottle",
+    "title": "Glass perfume bottle",
+    "author": "The Metropolitan Museum of Art",
+    "url": "https://www.metmuseum.org/art/collection/search/245259",
+    "version": "Open Access object 245259, image DP121448, Gift of Henry G. Marquand, 1881",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "changes": "Downloaded web-large rendition, recompressed and metadata removed."
+  }
+]

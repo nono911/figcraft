@@ -660,6 +660,12 @@ impl Session {
         let Some((bdoc, _, _, uid)) = before else { return };
         let deletes = spec.id == "edit.delete" || (spec.id == "edit.repeat" && self.last_command.as_ref().is_some_and(|(id, _)| id == "edit.delete"));
         let Some(ds) = self.docs.iter_mut().find(|d| d.uid == *uid) else { return };
+        // Undo/redo can reinstall the exact saved snapshot. Normalizing it again
+        // would detach the Arc used by is_dirty(). A page-local merge or live
+        // edit creates a different snapshot and still needs normalization.
+        if matches!(spec.id, "edit.undo" | "edit.redo") && Arc::ptr_eq(&ds.doc, &ds.saved_doc) {
+            return;
+        }
         // Saving may adopt the chosen filename as the document title, and exiting a version
         // preview only restores the already-normalised document; normalising either again would
         // detach it from the saved baseline.

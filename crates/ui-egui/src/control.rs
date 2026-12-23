@@ -1760,6 +1760,12 @@ fn handle_method(app: &mut FigApp, ctx: &Context, method: &str, p: &Value) -> Re
                 crate::tabs::pause_present(app);
                 app.ui.home = false;
             }
+            #[cfg(target_os = "macos")]
+            if cmd == "file.importCodePreview"
+                && let Ok(result) = &r
+            {
+                crate::code_preview::register(app, result);
+            }
             app.clear_comment_draft_after_tool_set(cmd, r.is_ok());
             app.invalidate_synthetic_copy(layers_generation);
             // Programmatic calls never open dialogs.
@@ -1819,6 +1825,8 @@ fn handle_method(app: &mut FigApp, ctx: &Context, method: &str, p: &Value) -> Re
             figcraft_engine::textedit::insert(&mut app.session, text).map_err(|e| e.to_string())?;
             Ok(json!({"ok": true}))
         }
+        #[cfg(target_os = "macos")]
+        "ui.codePreview" => crate::code_preview::control(app, ctx, p),
         "ui.menu.invoke" => {
             let id = p.get("id").and_then(Value::as_str).ok_or("`id` required")?;
             crate::menus::invoke(app, id);

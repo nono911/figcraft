@@ -1,0 +1,1 @@
+{"name":"figcraft-design-deps","version":"1.0.0","private":true,"dependencies":{"react":"18.3.1","react-dom":"18.3.1"},"devDependencies":{"@types/react":"18.3.31","@types/react-dom":"18.3.7","typescript":"5.9.3","vite":"5.4.21"}}

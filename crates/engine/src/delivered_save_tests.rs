@@ -44,3 +44,25 @@ fn a_confirmation_for_a_tab_saved_or_closed_since_changes_nothing() {
     s.execute("file.close", &json!({"force": true})).unwrap();
     assert!(!snapshot.delivered(&mut s), "the tab is gone");
 }
+
+#[test]
+fn history_commands_restore_the_saved_snapshot_without_clearing_other_changes() {
+    let mut s = Session::new();
+    rect(&mut s, 0.0);
+    s.ds_mut().unwrap().mark_saved();
+    for x in 1..=6 {
+        rect(&mut s, 20.0 * f64::from(x));
+    }
+    for remaining in (0..6).rev() {
+        s.execute("edit.undo", &json!({})).unwrap();
+        assert_eq!(s.ds().unwrap().is_dirty(), remaining != 0);
+    }
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert!(s.ds().unwrap().is_dirty());
+    s.execute("edit.redo", &json!({})).unwrap();
+    assert!(!s.ds().unwrap().is_dirty());
+    s.execute("edit.redo", &json!({})).unwrap();
+    s.ds_mut().unwrap().versions_changed = true;
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert!(s.ds().unwrap().is_dirty());
+}

@@ -446,7 +446,7 @@ fn scroll_to_moves_every_scrolling_frame_around_the_layer() {
     let mut p = player_on(d, a);
     assert!(p.perform(&Action::ScrollTo { dest: list, offset: [0.0, 0.0] }, list, Transition::Dissolve, 0.3, Easing::Linear, None, 1.0));
     let anim = p.scroll_anim.as_ref().unwrap();
-    assert_eq!(anim.frames, vec![(a, (0.0, 0.0), (0.0, 1148.0))]);
+    assert_eq!(anim.frames, vec![(super::Scroller::Frame(a), (0.0, 0.0), (0.0, 1148.0))]);
 }
 
 #[test]

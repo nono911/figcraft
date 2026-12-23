@@ -505,6 +505,10 @@ impl FigApp {
             // The fill picker previews a video on a copy of the document.
             (doc, None)
         } else {
+            #[cfg(target_os = "macos")]
+            if let Some(doc) = crate::code_preview::overview::canvas(self, ds) {
+                return (doc, None);
+            }
             (ds.doc.clone(), None)
         }
     }
@@ -560,12 +564,25 @@ fn pointer_event(app: &FigApp, kind: PointerKind, pos: Pos2, m: &egui::Modifiers
 /// renders and upload the texture; draw the page background and last texture; then draw overlays,
 /// labels, handles, comments, versions/branch/dev/live UI and the cursor.
 pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
+    show_page(app, ui, worker, false);
+}
+
+/// Use the same view, render cache and project covers underneath a linked board.
+/// Its own layer hit testing replaces the native frame handles for this pass.
+#[cfg(target_os = "macos")]
+pub(crate) fn linked_page(app: &mut FigApp, ui: &mut Ui) {
+    let mut worker = app.worker.take().unwrap_or_else(|| Worker::new(ui.ctx().clone()));
+    show_page(app, ui, &mut worker, true);
+    app.worker = Some(worker);
+}
+
+fn show_page(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker, linked: bool) {
     let rect = ui.max_rect();
     let old_rect = std::mem::replace(&mut app.canvas.rect, rect);
     let ctx = ui.ctx().clone();
     let same_window = std::mem::replace(&mut app.canvas.window, ctx.content_rect()) == ctx.content_rect();
     let ppp = ctx.pixels_per_point();
-    let resp = ui.interact(rect, ui.scope_id().with("canvas"), Sense::click_and_drag());
+    let resp = ui.interact(rect, ui.scope_id().with("canvas"), if linked { Sense::focusable_noninteractive() } else { Sense::click_and_drag() });
     // Tab is the focused canvas's (next layer, pick select) only while FigCraft's regions run; over
     // a dialog, the palette or the presenter it moves the focus.
     crate::framework::host_canvas(&ctx, resp.id, !crate::a11y::blocked(app));
@@ -638,7 +655,9 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
     // A label rename the press took the keyboard from commits first, not into a move it begins.
     crate::frame_labels::commit_released_rename(app, &ctx);
     // An embed's canvas ([`crate::view_only`]) is only looked around in.
-    let own_cursor = if app.ui.view_only.is_some() {
+    let own_cursor = if linked {
+        false
+    } else if app.ui.view_only.is_some() {
         input::navigate(app, ui, &resp);
         false
     } else {
@@ -744,6 +763,11 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
             painter.image(sharp.id(), presented_image_rect(app.to_screen(v.origin.0, v.origin.1), v, zoom, ppp, false), uv, Color32::WHITE);
         }
     }
+    if linked {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    crate::code_preview::sharp::draw(app, &painter, None);
     drag_sprite::draw(app, &painter, ppp);
     crate::dev_mode::refresh_measurements(app);
     app.session.tool.labels = overlays(app, &painter, &t);

@@ -4,6 +4,9 @@
 
 use crate::FigApp;
 
+#[cfg(target_os = "macos")]
+mod studio;
+
 #[cfg(target_arch = "wasm32")]
 use crate::i18n::tr;
 #[cfg(not(target_arch = "wasm32"))]
@@ -14,6 +17,8 @@ use craft_update::stack_dialogs::{CheckChoice, UpdateCheckDialog};
 use craft_update::updater::{Action, Status, Updater};
 
 pub(crate) struct Runtime {
+    #[cfg(target_os = "macos")]
+    studio: Option<studio::Studio>,
     /// The updater; `None` for the Launcher-managed Nightly, which never updates itself.
     #[cfg(not(target_arch = "wasm32"))]
     updater: Option<Updater>,
@@ -36,6 +41,8 @@ pub(crate) struct Runtime {
 impl Default for Runtime {
     fn default() -> Self {
         Self {
+            #[cfg(target_os = "macos")]
+            studio: None,
             #[cfg(not(target_arch = "wasm32"))]
             updater: Some(Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION"))),
             #[cfg(not(target_arch = "wasm32"))]
@@ -53,6 +60,13 @@ impl Default for Runtime {
 }
 
 impl FigApp {
+    /// Studio has a separate product identity and must never consult the upstream release feed.
+    #[cfg(target_os = "macos")]
+    pub fn enable_studio_updates(&mut self, version: &'static str, config: Option<std::path::PathBuf>) {
+        self.disable_updates();
+        self.updates_rt.studio = Some(studio::Studio::new(version, config));
+    }
+
     /// Whether the app asks for a newer release when it starts (off until the desktop app turns it on).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn set_startup_update_check(&mut self, on: bool) {
@@ -63,6 +77,10 @@ impl FigApp {
     /// when it exits, before it ends the process; later calls do nothing.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn start_pending_update(&mut self) {
+        #[cfg(target_os = "macos")]
+        if let Some(studio) = &mut self.updates_rt.studio {
+            studio.on_exit();
+        }
         if let Some(updater) = self.updates_rt.updater.as_mut() {
             updater.start_pending_update();
         }
@@ -73,6 +91,10 @@ impl FigApp {
     /// the update pins.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn disable_updates(&mut self) {
+        #[cfg(target_os = "macos")]
+        {
+            self.updates_rt.studio = None;
+        }
         self.updates_rt.updater = None;
         self.updates_rt.startup_check = false;
         self.updates_rt.check_requested = false;
@@ -83,6 +105,14 @@ pub(crate) fn check(app: &mut FigApp) {
     #[cfg(not(target_arch = "wasm32"))]
     {
         // A build without an updater has no check to run (the Nightly is updated by the Launcher).
+        #[cfg(target_os = "macos")]
+        if let Some(studio) = &mut app.updates_rt.studio {
+            studio.request();
+            if let Some(ctx) = &app.updates_rt.repaint {
+                ctx.request_repaint();
+            }
+            return;
+        }
         if app.updates_rt.updater.is_some() {
             app.updates_rt.check_requested = true;
             if let Some(ctx) = &app.updates_rt.repaint {
@@ -102,6 +132,11 @@ pub(crate) fn tick(app: &mut FigApp, ctx: &egui::Context) {
     {
         let rt = &mut app.updates_rt;
         rt.repaint = Some(ctx.clone());
+        #[cfg(target_os = "macos")]
+        if let Some(studio) = &mut rt.studio {
+            studio.tick(ctx, std::mem::take(&mut rt.startup_check));
+            return;
+        }
         let check_requested = std::mem::take(&mut rt.check_requested);
         let startup_check = rt.startup_check;
         let Some(updater) = rt.updater.as_mut() else { return };
@@ -136,6 +171,10 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut egui::Ui) {
         }
         // The updater asks to close only when no document has unsaved changes; the install starts when the app exits.
         let clean = !app.session.docs.iter().any(|d| d.is_dirty());
+        #[cfg(target_os = "macos")]
+        if let Some(studio) = &mut app.updates_rt.studio {
+            studio.show(&ctx, clean && !app.chat.running);
+        }
         // A build without an updater (the Launcher-managed Nightly) has no update flow and no update dialog.
         if let Some(updater) = app.updates_rt.updater.as_mut() {
             // Answered before the dialog is kept open below, so a dismissed outcome does not open again at once.

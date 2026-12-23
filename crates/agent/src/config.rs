@@ -422,6 +422,71 @@ pub struct AgentsFile {
     /// How many versions one request builds (1: just the design, up to 3 side by side).
     #[serde(default = "one")]
     pub variants: u8,
+    #[serde(default)]
+    pub studio: StudioOptions,
+}
+
+#[derive(Clone, Debug, Default, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StudioMode {
+    #[default]
+    Standard,
+    Native,
+    React,
+    Compare,
+    FromSelection,
+    PointEdit,
+    StudioPro,
+    DualStandard,
+    DualFast,
+    Benchmark,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct StudioOptions {
+    pub mode: StudioMode,
+    pub kit: String,
+    pub creative: bool,
+    pub category: String,
+    pub direction: String,
+    /// Explicit user-selected template, independent of the token kit.
+    pub template: String,
+    pub output: StudioOutput,
+    /// Freeform with one or five designers, or the legacy structured workflow (0).
+    #[serde(deserialize_with = "deserialize_designers")]
+    pub designers: u8,
+}
+
+impl Default for StudioOptions {
+    fn default() -> Self {
+        Self {
+            mode: StudioMode::default(),
+            kit: String::new(),
+            creative: false,
+            category: String::new(),
+            direction: String::new(),
+            template: String::new(),
+            output: StudioOutput::default(),
+            designers: 1,
+        }
+    }
+}
+
+fn deserialize_designers<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u8, D::Error> {
+    Ok(match u8::deserialize(deserializer)? {
+        count @ (0 | 1 | 5) => count,
+        _ => 1,
+    })
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StudioOutput {
+    #[default]
+    Both,
+    Native,
+    React,
 }
 
 fn one() -> u8 {
@@ -552,6 +617,24 @@ mod tests {
         assert!(!windows.contains("brew"));
         let claude = SUBSCRIPTIONS.iter().find(|s| s.kind == ApiKind::ClaudeCode).expect("Claude Code");
         assert_eq!(claude.install_command(true), claude.install, "no Windows command of its own");
+    }
+
+    #[test]
+    fn studio_approach_defaults_and_round_trips() {
+        assert_eq!(AgentsFile::default().studio.designers, 1);
+        for settings in ["{}", r#"{"studio":{"mode":"studioPro"}}"#] {
+            let file: AgentsFile = serde_json::from_str(settings).expect("older settings");
+            assert_eq!(file.studio.designers, 1);
+        }
+        for count in [0, 1, 5] {
+            let mut file = AgentsFile::default();
+            file.studio.designers = count;
+            let json = serde_json::to_string(&file).expect("saved settings");
+            let loaded: AgentsFile = serde_json::from_str(&json).expect("loaded settings");
+            assert_eq!(loaded.studio.designers, count);
+        }
+        let file: AgentsFile = serde_json::from_str(r#"{"studio":{"designers":2}}"#).expect("unknown count");
+        assert_eq!(file.studio.designers, 1);
     }
 
     #[test]

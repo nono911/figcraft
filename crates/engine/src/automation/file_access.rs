@@ -915,6 +915,23 @@ pub fn create_dir_all(path: impl AsRef<Path>) -> Result<()> {
     std::fs::create_dir_all(allow(path, Access::Write)?).map_err(io(path))
 }
 
+/// Reserve a new private directory. Its parent must already exist; an existing leaf, even a
+/// symbolic link, is refused rather than reused. The returned path has its parent resolved.
+#[cfg(target_os = "macos")]
+pub(crate) fn create_private_dir(path: &Path) -> Result<PathBuf> {
+    use std::os::unix::fs::DirBuilderExt as _;
+
+    let parent = path.parent().filter(|p| p.is_absolute()).ok_or_else(|| EngineError::Other("A new absolute directory is required".into()))?;
+    let leaf = path.file_name().ok_or_else(|| EngineError::Other("A new absolute directory is required".into()))?;
+    // Check the new path itself before looking up its existing parent.
+    allow(path, Access::Write)?;
+    let parent = std::fs::canonicalize(allow(parent, Access::Write)?).map_err(io(parent))?;
+    let destination = parent.join(leaf);
+    allow(&destination, Access::Write)?;
+    std::fs::DirBuilder::new().mode(0o700).create(&destination).map_err(io(path))?;
+    Ok(destination)
+}
+
 /// Remove folder `path` and everything in it.
 pub fn remove_dir_all(path: impl AsRef<Path>) -> Result<()> {
     let path = path.as_ref();

@@ -37,6 +37,9 @@ positioned by the layout (set layout, gap, padding, mainAlign, crossAlign, sizin
 Every menu item, panel action and shortcut is a command: find ids and params with list_commands (use a filter) \
 and run them with run_command, or several as one undo step with batch. Commands act on `ids` when given, else \
 on the selection; new layers become the selection. Colours are \"#RRGGBB\" or \"#RRGGBBAA\". \
+For button icons reuse the user's chosen asset or run icons.insert with library auto and an English action name (edit, delete, search, etc.). \
+Auto checks Phosphor, Bootstrap, then Hugeicons Free. For misses try icons.search with a concrete synonym and insert that library/name. \
+Reparent the editable result into the button. Only draw custom SVG/vector artwork when the three catalogs have no suitable glyph. \
 Repeated UI (buttons, inputs, cards, list rows, tab bars, icons) is a component: build it once, make it one with \
 component.create (or create_node type component), then place every other copy with \
 instance.create {component, parent?, x?, y?} instead of duplicating layers, so every copy follows its main component. \

@@ -229,6 +229,31 @@ pub(super) fn navigate(app: &mut FigApp, ui: &Ui, resp: &egui::Response) {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn linked_navigation(app: &mut FigApp, ui: &Ui) {
+    let ctx = ui.ctx();
+    let (mods, pan, zoom, hover, down) = ctx.input(|i| {
+        (
+            i.modifiers,
+            i.multi_touch().map_or(egui::Vec2::ZERO, |m| m.translation_delta),
+            i.zoom_delta(),
+            i.pointer.hover_pos(),
+            pan_button_down(i) || (i.key_down(egui::Key::Space) && i.pointer.primary_down()),
+        )
+    });
+    if let Some(pos) = hover.filter(|p| ui.clip_rect().contains(*p) && ui.layer_id() == ctx.layer_id_at(*p).unwrap_or(ui.layer_id())) {
+        let (wheel, zoom) = wheel_zoom(app, ctx, zoom, mods.shift);
+        zoom_or_scroll(app, pos, zoom, wheel + pan, mods.shift);
+        if down {
+            ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+            pan_view(app, ctx, pos, &mods, true);
+        }
+    }
+    if !down {
+        app.canvas.middle_pan = None;
+    }
+}
+
 /// One frame of a pan (the middle or a side button held, or Space + drag): the view follows the
 /// pointer from where the pan began, and the pan ends once no button that pans is held.
 fn pan_view(app: &mut FigApp, ctx: &egui::Context, pos: Pos2, mods: &egui::Modifiers, middle_down: bool) {
@@ -445,6 +470,11 @@ pub(super) fn input(app: &mut FigApp, ui: &mut Ui, resp: &egui::Response) -> boo
         })
     };
     if resp.double_clicked() || (resp.triple_clicked() && (!editing || empty_canvas())) {
+        #[cfg(target_os = "macos")]
+        if !editing && app.ui.crop.is_none() && crate::code_preview::studio::open_at(app, &ctx, pos) {
+            app.canvas.dragging = false;
+            return true;
+        }
         let ev = pointer_event(app, PointerKind::DoubleClick, pos, &mods);
         if let Err(e) = app.session.pointer(&ev) {
             app.toast(e.to_string());

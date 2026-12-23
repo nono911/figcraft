@@ -164,6 +164,25 @@ fn a_submenu_one_level_down_reopens_closed() {
         u.settle(pos2(panel.center().x, y));
         y += 7.0;
     }
+    // Studio adds file commands. On a short display Open recent can sit
+    // below the scroll fold, so also test the rows at the bottom of the menu.
+    if sub_shown(&u).is_none() {
+        u.hover(panel.center());
+        u.frame(vec![Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            source: egui::MouseWheelSource::Unknown,
+            delta: vec2(0.0, -2000.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        u.wait(0.5);
+        let panel = u.rect(top("File"));
+        let mut y = panel.max.y - 10.0;
+        while sub_shown(&u).is_none() && y > panel.min.y {
+            u.settle(pos2(panel.center().x, y));
+            y -= 7.0;
+        }
+    }
     let Some(open) = sub_shown(&u) else { panic!("no File submenu opened (looked for {keys:?})") };
     // Over to Edit and back to File: File shows, without its submenu.
     u.hover(u.top_row(1).center());

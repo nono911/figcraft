@@ -15,6 +15,7 @@ pub mod anthropic;
 pub mod bridge;
 pub mod brief;
 pub mod config;
+mod design_review;
 pub mod documents;
 pub mod http;
 pub mod neutral;
@@ -70,6 +71,7 @@ pub enum Command {
         /// The turn reads only (sent in Developer Mode), whatever the live flag says when the
         /// thread takes it up; `None` follows the live flag.
         read_only: Option<bool>,
+        studio: Option<(config::StudioOptions, Vec<u64>)>,
     },
     /// Switch the model (or endpoint) without losing the conversation.
     SetProvider(Provider),
@@ -146,10 +148,15 @@ impl Worker {
             let sink = |event: ChatEvent| shared(event);
             while let Ok(command) = inbox.recv() {
                 match command {
-                    Command::Turn { text, context, images, read_only } => {
+                    Command::Turn { text, context, images, read_only, studio } => {
                         thread_cancel.store(false, Ordering::Relaxed);
                         let read_only = read_only.unwrap_or_else(|| agent.read_only.load(Ordering::Relaxed));
-                        match agent.run_turn_as(&text, context, images, read_only, &sink, &thread_cancel) {
+                        let result = if let Some(options) = studio {
+                            agent.studio_turn(&text, context.as_deref(), images, options, &sink, &thread_cancel)
+                        } else {
+                            agent.run_turn_as(&text, context, images, read_only, &sink, &thread_cancel)
+                        };
+                        match result {
                             Ok(()) => {}
                             Err(e) => {
                                 sink(ChatEvent::Error(e));
@@ -206,14 +213,29 @@ impl Worker {
 
     /// [`send_turn`](Self::send_turn) with images attached to the request.
     pub fn send_turn_with(&self, text: String, context: Option<String>, images: Vec<neutral::Image>) -> Result<(), String> {
-        self.commands.send(Command::Turn { text, context, images, read_only: None }).map_err(|_| "the agent thread stopped".to_string())
+        self.commands.send(Command::Turn { text, context, images, read_only: None, studio: None }).map_err(|_| "the agent thread stopped".to_string())
     }
 
     /// [`send_turn_with`](Self::send_turn_with) for a turn whose mode was decided when it was
     /// sent: `read_only` (Developer Mode) holds for the whole turn, however the live flag changes
     /// before the thread takes it up.
     pub fn send_turn_as(&self, text: String, context: Option<String>, images: Vec<neutral::Image>, read_only: bool) -> Result<(), String> {
-        self.commands.send(Command::Turn { text, context, images, read_only: Some(read_only) }).map_err(|_| "the agent thread stopped".to_string())
+        self.commands
+            .send(Command::Turn { text, context, images, read_only: Some(read_only), studio: None })
+            .map_err(|_| "the agent thread stopped".to_string())
+    }
+
+    pub fn send_studio(
+        &self,
+        text: String,
+        context: Option<String>,
+        images: Vec<neutral::Image>,
+        options: config::StudioOptions,
+        ids: Vec<u64>,
+    ) -> Result<(), String> {
+        self.commands
+            .send(Command::Turn { text, context, images, read_only: Some(false), studio: Some((options, ids)) })
+            .map_err(|_| "the agent thread stopped".to_string())
     }
 
     pub fn clear(&self) -> Result<(), String> {

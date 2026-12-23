@@ -88,7 +88,7 @@ impl Presenter {
 
     /// What "Scroll to" `dest` moves: every scrolling frame around it, innermost first, brings the
     /// layer (then the frame holding it) to its top-left as far as it can scroll, the innermost
-    /// `offset` short of it. Each entry is (frame, offset now, offset after).
+    /// `offset` short of it. Each entry is (scroller, offset now, offset after).
     pub(super) fn scroll_to_layer(&self, doc: &Document, dest: NodeId, offset: [f64; 2]) -> Vec<ScrollMove> {
         let mut out = Vec::new();
         let mut target = dest;
@@ -104,11 +104,29 @@ impl Presenter {
             let b = figcraft_geom::transform_rect_bbox(rel, tn.local_rect());
             let from = self.scroll.get(&f).copied().unwrap_or((0.0, 0.0));
             let to = clamp_scroll((if rx > 0.0 { b.x0 - off[0] } else { from.0 }, if ry > 0.0 { b.y0 - off[1] } else { from.1 }), (rx, ry));
-            out.push((f, from, to));
+            out.push((Scroller::Frame(f), from, to));
             target = f;
             off = [0.0, 0.0];
         }
+        // The presenter pans a tall unpinned artboard as one surface when no
+        // device is selected. There is no frame overflow to scroll in that case.
+        if out.is_empty()
+            && let Some(view) = self.pan_to_layer(doc, dest, off)
+        {
+            out.push(view);
+        }
         out
+    }
+
+    fn pan_to_layer(&self, doc: &Document, dest: NodeId, offset: [f64; 2]) -> Option<ScrollMove> {
+        if self.pan_range == (0.0, 0.0) || !doc.is_ancestor(self.current, dest) {
+            return None;
+        }
+        let local = doc.world_transform(self.current).inverse() * doc.world_transform(dest);
+        let bounds = figcraft_geom::transform_rect_bbox(local, doc.node(dest)?.local_rect());
+        // Scroll offsets are specified in design units. View pan uses screen points.
+        let goal = ((bounds.x0 - offset[0]) * self.zoom, (bounds.y0 - offset[1]) * self.zoom);
+        Some((Scroller::View, self.offset(Scroller::View), clamp_scroll(goal, self.pan_range)))
     }
 
     /// Scroll the presented frame to `(x, y)` (page units, clamped to what it can scroll).
@@ -343,11 +361,14 @@ pub fn raise_fixed(doc: &mut Document) {
 /// Scrolling frames under the screen point `q`, innermost first: those of `root` (in the display
 /// document `disp`) that can scroll (`base` is the player's document without scroll offsets).
 pub(super) fn scrollers_at(p: &Presenter, base: &Document, disp: &Document, root: NodeId, place: &Place, q: Pos2) -> Vec<NodeId> {
+    let order = super::layout::HitOrder::new(disp, root);
+    let point = place.page(q);
     let mut out: Vec<NodeId> = disp
         .subtree(root)
         .into_iter()
         .filter(|f| disp.node(*f).is_some_and(|n| n.visible && (n.overflow != Overflow::None || *f == root)))
         .filter(|f| disp.world_bounds(*f).is_some_and(|b| place.rect(b).contains(q)))
+        .filter(|f| order.admits(disp, *f, point))
         .filter(|f| p.range(base, *f) != (0.0, 0.0))
         .collect();
     out.reverse();

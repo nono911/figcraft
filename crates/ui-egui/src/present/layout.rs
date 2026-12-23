@@ -3,6 +3,9 @@ use super::{
     Device, DeviceColor, Document, NodeId, OverlayState, Point, Pos2, PresentScale, PresentView, Presenter, Rect, ScrollPosition, Scroller, Vec2,
     anchored_overlay_rect, pos2, vec2,
 };
+use figcraft_color::PaintKind;
+use figcraft_geom::Shape;
+use std::collections::HashMap;
 
 /// Page → screen mapping for one presented frame.
 #[derive(Clone, Copy, Debug)]
@@ -29,14 +32,80 @@ impl Place {
     }
 }
 
-/// The hotspots of the screen `root` (its visible layers with interactions, bottom-most first)
-/// placed on screen and clipped by `screen`.
+/// Frames with an opaque background shield sibling branches behind them. Decorative shapes
+/// remain click-through, and a shield never takes clicks away from its own branch.
+pub(super) struct HitOrder {
+    order: HashMap<NodeId, usize>,
+    shields: Vec<NodeId>,
+}
+
+impl HitOrder {
+    pub(super) fn new(doc: &Document, root: NodeId) -> Self {
+        let (mut order, mut shields) = (HashMap::new(), Vec::new());
+        let mut stack = vec![(root, true)];
+        while let Some((id, opaque_ancestors)) = stack.pop() {
+            let Some(n) = doc.node(id) else { continue };
+            if !n.visible {
+                continue;
+            }
+            order.insert(id, order.len());
+            let opaque = opaque_ancestors && n.opacity >= 1.0;
+            if opaque
+                && id != root
+                && n.kind.is_frame_like()
+                && !n.is_mask
+                && n.fills.iter().any(|f| {
+                    f.visible
+                        && f.opacity >= 1.0
+                        && match &f.kind {
+                            PaintKind::Solid { color } => color.a >= 1.0,
+                            PaintKind::Gradient(g) => !g.stops.is_empty() && g.stops.iter().all(|s| s.color.a >= 1.0),
+                            _ => false,
+                        }
+                })
+            {
+                shields.push(id);
+            }
+            stack.extend(n.paint_order().rev().map(|c| (c, opaque)));
+        }
+        Self { order, shields }
+    }
+
+    fn covers(doc: &Document, shield: NodeId, q: Point) -> bool {
+        let contains = |id: NodeId| {
+            doc.node(id).and_then(figcraft_doc::geometry::shape_path).is_some_and(|path| path.winding(doc.world_transform(id).inverse() * q) != 0)
+        };
+        contains(shield)
+            && doc.ancestors(shield).into_iter().all(|id| doc.node(id).is_none_or(|n| !n.clip || !n.kind.is_frame_like() || contains(id)))
+    }
+
+    fn blocked(&self, doc: &Document, id: NodeId, covers: impl Fn(NodeId) -> bool) -> bool {
+        self.shields.iter().copied().any(|shield| self.order.get(&shield) > self.order.get(&id) && !doc.is_ancestor(id, shield) && covers(shield))
+    }
+
+    pub(super) fn admits(&self, doc: &Document, id: NodeId, point: Point) -> bool {
+        self.order.contains_key(&id) && !self.blocked(doc, id, |shield| Self::covers(doc, shield, point))
+    }
+}
+
+/// Visible hotspots, in paint order and clipped by the screen. A hotspot buried completely
+/// behind a single opaque frame also stays out of the hints and keyboard/accessibility controls.
 pub(super) fn hotspots(doc: &Document, root: NodeId, place: &Place, screen: Rect) -> Vec<(NodeId, Rect)> {
-    figcraft_engine::proto_run::hotspots(doc, root)
+    let hit = HitOrder::new(doc, root);
+    let mut hot: Vec<_> = figcraft_engine::proto_run::hotspots(doc, root)
         .into_iter()
         .map(|(id, b)| (id, place.rect(b).intersect(screen)))
-        .filter(|(_, r)| r.is_positive())
-        .collect()
+        .filter(|(id, r)| {
+            r.is_positive()
+                && !hit.blocked(doc, *id, |shield| {
+                    // Frame outlines are convex. If all corners are covered, so is the whole hotspot.
+                    let r = r.shrink(0.001_f32.min(r.width().min(r.height()) / 4.0));
+                    [r.left_top(), r.right_top(), r.left_bottom(), r.right_bottom()].into_iter().all(|q| HitOrder::covers(doc, shield, place.page(q)))
+                })
+        })
+        .collect();
+    hot.sort_by_key(|(id, _)| hit.order.get(id).copied());
+    hot
 }
 
 // ---------------------------------------------------------------------------------------------

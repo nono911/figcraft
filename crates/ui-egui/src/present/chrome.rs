@@ -90,6 +90,19 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
     // Only a presentation of an open file can move into a window of its own, which follows it.
     let tab_file = app.ui.present_active.and_then(|id| app.ui.presents.iter().find(|t| t.id == id)).map(|t| t.doc_uid);
     let file_open = tab_file.map_or(app.session.ds().is_ok(), |uid| app.session.docs.iter().any(|d| d.uid == uid));
+    #[cfg(target_os = "macos")]
+    if !view_only
+        && let Some(data) = pres.doc.as_ref().and_then(|doc| doc.node(pres.current)).and_then(|frame| frame.plugin_data.get("figcraft.codePreview"))
+    {
+        let close = crate::code_preview::show(app, ui, data, pres.current, live);
+        app.ui.present = Some(pres);
+        if close {
+            crate::code_preview::stop(app);
+        }
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    app.ui.code_preview.leave();
     let pop = !view_only && file_open && pops_out(ui.ctx());
     let ended = full(app, ui, &mut pres, Host { live, view_only, window: false, pop, owner: None });
     app.ui.present = Some(pres);

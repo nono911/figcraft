@@ -20,6 +20,8 @@ mod export_html;
 pub(crate) mod import_ids;
 mod load;
 mod open;
+#[cfg(target_os = "macos")]
+mod preview;
 mod save;
 mod version;
 
@@ -181,6 +183,21 @@ pub fn specs() -> Vec<CommandSpec> {
             "{path | data (base64) + name, higherFigLimits? (.fig: allow more memory for this import), x?, y?, center? (SVG: centre it on x, y), variables? (REST: the local variables JSON as an object, JSON text or a path), target? (an image: becomes this layer's fill instead of a layer of its own), width? (an image: placed this wide, its height keeping the image's proportions), drag? ([x, y], an image: where a drag from x, y ended; the image takes the box the drag spans at its proportions), files? ([{path | data + name}] in place of one file: placed side by side from x, y in one undo step; returns {ids})}  CSV becomes a board table (warnings when truncated to 50 rows or 20 columns), SVG becomes an editable frame (shapes, text, gradients, masks, effects; with `warnings` for what it left out), images become image layers, .figcraft, .penpot, REST API file JSON, .fig, .sketch and .xd pages are appended with their variables and flows (REST, .fig, .penpot, .sketch and .xd: with `warnings`; those return `summary` {name, pages, layers, images} of the file read)",
             true,
             import
+        ),
+        spec!(
+            "file.importCodePreview",
+            "Import code preview",
+            "{path (ZIP to read), directory (new absolute source directory; existing parent), pilot? (import only the two Goal 01 boards)} → {index, artboards, sourceId, directory, frames: [{id, page, sourcePage, file, name, x, y, width, height, interactive}], pages: [{id, sourcePage, name, frames}], files}  imports the manifest pages, artboards and approved local resources on macOS without running any code",
+            false,
+            |s, p| {
+                #[cfg(target_os = "macos")]
+                return preview::import_code_preview(s, p);
+                #[cfg(not(target_os = "macos"))]
+                {
+                    let _ = (s, p);
+                    Err(EngineError::Disabled("file.importCodePreview".into(), "Code preview import is available only on macOS in this pilot".into()))
+                }
+            }
         ),
         spec!(
             "file.placeImage",

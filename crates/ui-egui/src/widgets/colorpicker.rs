@@ -410,7 +410,7 @@ fn finish_document(app: &mut FigApp, uid: u64) {
         crate::plugins_ui::set_field(app, &plugin, &control, &hex);
     }
     let Some(index) = app.session.docs.iter().position(|doc| doc.uid == uid) else { return };
-    if !app.session.docs[index].interaction.as_ref().is_some_and(|interaction| interaction.label == "Color") {
+    if app.session.docs[index].interaction.as_ref().is_none_or(|interaction| interaction.label != "Color") {
         return;
     }
     let active = app.session.active;

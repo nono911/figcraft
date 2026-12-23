@@ -389,6 +389,7 @@ fn open_startup_files(app: &mut FigApp, files: &[String]) {
 fn main() -> eframe::Result {
     // The launch profile comes before the logger, the update helper, fonts and saved state.
     let Some(arguments) = prepare_launch() else { return Ok(()) };
+    figcraft_text::load_studio_fonts();
     let nightly = launch_profile::current().is_nightly();
     // Windows: the update helper is a copy of this program started with `--finish-update`. The
     // Nightly has none: the Launcher owns its version.
@@ -422,7 +423,7 @@ fn main() -> eframe::Result {
     if !nightly && args.iter().any(|a| a == "--version" || a == "-V") {
         println!(
             "FigCraft {}{}",
-            env!("CARGO_PKG_VERSION"),
+            option_env!("FIGCRAFT_STUDIO_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")),
             option_env!("FIGCRAFT_BUILD_SHA").filter(|s| !s.is_empty()).map(|s| format!(" ({s})")).unwrap_or_default()
         );
         return Ok(());
@@ -561,6 +562,10 @@ fn main() -> eframe::Result {
         // The Launcher keeps the Nightly on the version it installed.
         fig.disable_updates();
     } else {
+        #[cfg(target_os = "macos")]
+        if let Some(version) = option_env!("FIGCRAFT_STUDIO_VERSION") {
+            fig.enable_studio_updates(version, services::config_dir());
+        }
         fig.set_startup_update_check(true);
     }
     let own_roots = roots.clone();

@@ -222,6 +222,52 @@ fn nested_hotspots_and_click_through() {
     }
 }
 
+/// A front panel's blank background blocks the underlying hotspot, while its own button and
+/// the part of a hotspot extending beyond the panel remain usable.
+#[test]
+fn opaque_panel_blocks_underlying_hotspots() {
+    for (opaque, visible, expected) in [(true, true, "A"), (false, true, "B"), (true, false, "B")] {
+        let mut s = Session::new();
+        let a = frame(&mut s, "A", 0.0, 300.0, 400.0);
+        let b = frame(&mut s, "B", 400.0, 300.0, 400.0);
+        let c = frame(&mut s, "C", 800.0, 300.0, 400.0);
+        let buried = rect(&mut s, "Buried", a, [80.0, 80.0, 35.0, 35.0]);
+        let partial = rect(&mut s, "Partial", a, [25.0, 150.0, 90.0, 40.0]);
+        let anchor = rect(&mut s, "Exposed", a, [20.0, 20.0, 20.0, 20.0]);
+        let panel = id(&ex(&mut s, "frame.create", json!({"parent": a, "x": 60, "y": 60, "width": 200, "height": 200, "name": "Panel"})));
+        let own = rect(&mut s, "Panel action", panel, [110.0, 110.0, 35.0, 35.0]);
+        for layer in [buried, partial, anchor] {
+            on(&mut s, layer, json!({"type": "onClick"}), json!({"type": "navigate", "dest": b}), json!({"type": "instant"}), 0);
+        }
+        on(&mut s, own, json!({"type": "onClick"}), json!({"type": "navigate", "dest": c}), json!({"type": "instant"}), 0);
+        let n = s.doc_mut().unwrap().node_mut(panel).unwrap();
+        n.fills = vec![figcraft_color::Paint::solid(figcraft_color::Color::WHITE)];
+        n.opacity = if opaque { 1.0 } else { 0.5 };
+        n.visible = visible;
+        let mut u = Harness::new(s);
+        u.run("proto.present", json!({"start": a}));
+        let hot = presenter(&u)["hotspots"].as_array().unwrap().clone();
+        assert_eq!(hot.iter().any(|h| h["id"] == json!(buried)), !opaque || !visible);
+        let at = hotspot(&u, anchor) + vec2(67.5, 67.5);
+        Gesture::Click.play(&mut u, at);
+        assert_eq!(screen_name(&u), expected);
+        if opaque && visible {
+            // The covered part of a partially exposed hotspot does not activate it.
+            let center = hotspot(&u, partial);
+            Gesture::Click.play(&mut u, center + vec2(20.0, 0.0));
+            assert_eq!(screen_name(&u), "A");
+            Gesture::Click.play(&mut u, center - vec2(30.0, 0.0));
+            assert_eq!(screen_name(&u), "B");
+            press(&mut u, Key::R);
+            u.frame(vec![]);
+            assert_eq!(screen_name(&u), "A");
+            let own_at = hotspot(&u, own);
+            Gesture::Click.play(&mut u, own_at);
+            assert_eq!(screen_name(&u), "C");
+        }
+    }
+}
+
 fn player(doc: Document, start: NodeId) -> Presenter {
     let mut p = Presenter::new(start);
     p.sync(&Arc::new(doc), 0.0);
@@ -827,4 +873,25 @@ fn grid_hotspots_follow_their_cells_and_unnamed_ones_are_named_by_kind() {
     let (controls, read) = read_order(&mut u, &expected);
     assert_eq!(read, expected, "the unnamed layer is named by its kind; the grid's by their cells");
     assert_eq!(tab_through(&mut u, &controls), controls, "Tab follows the same order");
+}
+
+#[test]
+fn scroll_link_pans_a_tall_unpinned_screen_at_view_scale() {
+    let mut s = Session::new();
+    let screen = frame(&mut s, "Screen", 500.0, 300.0, 1500.0);
+    let item = rect(&mut s, "Section", screen, [10.0, 650.0, 230.0, 80.0]);
+    let other = frame(&mut s, "Other", 1000.0, 300.0, 1500.0);
+    let foreign = rect(&mut s, "Elsewhere", other, [0.0, 40.0, 90.0, 10.0]);
+    let mut p = player(s.doc().unwrap().clone(), screen);
+    let jump = |p: &mut Presenter, dest| act(p, Action::ScrollTo { dest, offset: [0.0, 50.0] }, 1.0);
+    assert!(!jump(&mut p, item), "nothing to pan in a fitted view");
+    p.pan_range = (0.0, 1350.0);
+    p.zoom = 2.0;
+    assert!(!jump(&mut p, foreign), "another screen cannot move this view");
+    assert!(jump(&mut p, item));
+    assert_eq!(p.pan, Some((0.0, (650.0 - 50.0) * p.zoom)));
+    assert!(p.scroll.is_empty(), "view pan does not create frame overflow");
+    p.pan_range.1 = 200.0;
+    assert!(jump(&mut p, item));
+    assert_eq!(p.pan, Some((0.0, p.pan_range.1)));
 }

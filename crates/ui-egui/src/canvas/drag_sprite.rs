@@ -241,7 +241,7 @@ fn view_allows(ds: &figcraft_engine::DocState) -> bool {
         && !ds.view.outline_hidden
         && ds.focused().is_none()
         && ds.view.pixel_preview_scale().is_none()
-        && !(ds.view.proof_srgb && !ds.doc.color_profile.is_srgb())
+        && (!ds.view.proof_srgb || ds.doc.color_profile.is_srgb())
 }
 
 /// The largest scale `figcraft_render::render_area` renders at (it clamps to this).

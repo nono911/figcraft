@@ -41,15 +41,14 @@ pub(super) fn player(p: &mut Presenter, ui: &mut Ui, rect: Rect, now: f64, chrom
         return action;
     }
     // Scroll animation (Scroll to).
-    if let Some(sa) = &p.scroll_anim {
+    if let Some(sa) = p.scroll_anim.take() {
         let raw = ((now - sa.start) / sa.dur.max(1e-3)).clamp(0.0, 1.0);
         let e = sa.easing.eval(raw);
         for (f, from, to) in &sa.frames {
-            p.scroll.insert(*f, (lerp(from.0, to.0, e), lerp(from.1, to.1, e)));
+            p.set_offset(*f, (lerp(from.0, to.0, e), lerp(from.1, to.1, e)));
         }
-        p.rev += 1;
-        if raw >= 1.0 {
-            p.scroll_anim = None;
+        if raw < 1.0 {
+            p.scroll_anim = Some(sa);
         }
         ctx.request_repaint();
     }

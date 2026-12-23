@@ -15,7 +15,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use craft_agent::Status as CliStatus;
 use egui::{Align, CornerRadius, Layout, Margin, RichText, Sense, Stroke, Ui, pos2, vec2};
 use figcraft_agent::bridge::{self, Bridge};
-use figcraft_agent::config::Reasoning;
+use figcraft_agent::config::{Reasoning, StudioMode, StudioOptions};
 use figcraft_agent::{AGENT_NAME, AgentsFile, ApiKind, ChatEvent, PRESETS, Provider, SUBSCRIPTIONS, Usage, Worker};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -25,6 +25,8 @@ use crate::i18n::{tr, trf};
 use crate::theme::{Tokens, regular, semibold};
 use crate::widgets::{self, PAD};
 use crate::{FigApp, a11y, icons};
+
+mod direction;
 
 /// One line of the conversation.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -262,6 +264,7 @@ fn fetch_identity(p: &Provider) -> String {
 /// the person did not type included).
 #[derive(Clone)]
 pub(crate) struct SentRequest {
+    studio: StudioOptions,
     text: String,
     hidden: String,
     skills: Vec<String>,
@@ -1579,37 +1582,40 @@ impl Chat {
 
     fn suggestions(&mut self, ui: &mut Ui, t: &Tokens, action: &mut Option<Action>) {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.add_space(20.0);
-            if self.read_only {
-                heading(ui, t, tr("What do you want to know?"), tr("Ask about the selection, its code or what changed."));
-            } else {
-                heading(
-                    ui,
-                    t,
-                    tr("What should we design?"),
-                    tr("The agent works on this canvas: describe a screen, or select layers and ask for a change."),
+            ui.add_space((ui.available_height() * 0.28).min(140.0));
+            ui.vertical_centered(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
+                ui.painter().circle_filled(rect.center(), 18.0, t.selected_row);
+                icons::paint(ui.painter(), rect.shrink(10.0), icons::Icon::Comment, t.accent_text);
+                ui.add_space(10.0);
+                let (title, hint) = if self.read_only {
+                    (tr("What do you want to know?"), tr("Ask about the selection, its code or what changed."))
+                } else {
+                    (tr("What should we design?"), tr("Describe an idea or select a layer on the canvas."))
+                };
+                ui.label(RichText::new(title).font(semibold(14.0)).color(t.text));
+                ui.add_space(2.0);
+                ui.add_sized(
+                    vec2((ui.available_width() - 32.0).min(230.0), 32.0),
+                    egui::Label::new(RichText::new(hint).font(regular(11.5)).color(t.text_secondary)).wrap().halign(Align::Center),
                 );
-            }
-            ui.add_space(6.0);
-            // In design mode the last one draws an editable icon (`vector.generate`) rather than asking the agent;
-            // Developer Mode leaves it out because it edits the file.
-            let (list, vector) = if self.read_only { (READ_SUGGESTIONS, None) } else { (SUGGESTIONS, Some(VECTOR_SUGGESTION)) };
-            for (s, vector) in list.iter().map(|s| (*s, false)).chain(vector.map(|v| (v, true))) {
-                let label = tr(s);
-                inset(ui, |ui| {
-                    let w = ui.available_width();
-                    let galley = ui.painter().layout(label.to_string(), regular(11.5), t.text, w - 20.0);
-                    let (rect, resp) = ui.allocate_exact_size(vec2(w, galley.size().y + 16.0), Sense::click());
-                    let fill = if resp.hovered() { t.hover } else { t.panel };
-                    ui.painter().rect(rect, CornerRadius::same(8), fill, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
-                    ui.painter().galley(pos2(rect.min.x + 10.0, rect.min.y + 8.0), galley, t.text);
-                    a11y::named_button(&resp, label);
-                    if resp.clicked() {
-                        *action = Some(if vector { Action::GenerateVector(label.to_string()) } else { Action::SendText(label.to_string()) });
+                ui.add_space(8.0);
+                if !self.draft.trim().is_empty() || !self.images.is_empty() || !self.selection.is_empty() {
+                    return;
+                }
+                let examples = pill(ui, t, tr("Examples"), false);
+                a11y::menu_button(&examples, tr("Examples"), a11y::menu_open(&examples));
+                crate::right::menu_popup(&examples).show(|ui| {
+                    let (list, vector) = if self.read_only { (READ_SUGGESTIONS, None) } else { (SUGGESTIONS, Some(VECTOR_SUGGESTION)) };
+                    for (s, vector) in list.iter().map(|s| (*s, false)).chain(vector.map(|v| (v, true))) {
+                        let label = tr(s);
+                        if crate::right::menu_item(ui, label, "") {
+                            *action = Some(if vector { Action::GenerateVector(label.to_string()) } else { Action::SendText(label.to_string()) });
+                            ui.close();
+                        }
                     }
                 });
-                ui.add_space(6.0);
-            }
+            });
         });
     }
 
@@ -1787,56 +1793,20 @@ impl Chat {
                         });
                         ui.add_space(4.0);
                     }
-                    // Requests for what is selected, and for an attached screenshot: all of them
-                    // edit, so Developer Mode offers none.
-                    if self.ready() && !self.running && self.draft.trim().is_empty() && !self.read_only {
-                        let asks: &[&str] = if self.images.is_empty() && !layers.is_empty() { selection_asks(self.sel_kind) } else { &[] };
-                        if !self.images.is_empty() || !asks.is_empty() {
-                            if !self.images.is_empty() {
-                                let label = tr("Rebuild as editable layers");
-                                let resp = pill(ui, t, label, true);
-                                a11y::named_button(&resp, label);
-                                if resp.on_hover_text(tr("Recreate the attached screenshot as layers with auto layout")).clicked() {
-                                    *action = Some(Action::Rebuild);
-                                }
-                            }
-                            for ask in asks {
-                                if ask_row(ui, t, tr(ask)) {
-                                    *action = Some(Action::SendText(tr(ask).to_string()));
-                                }
-                            }
-                            // Any selection: name its default-named layers after their content.
-                            if !asks.is_empty() && ask_row(ui, t, tr(RENAME_ASK)) {
-                                *action = Some(Action::RenameLayers);
-                            }
-                            ui.add_space(4.0);
+                    // Keep one-off comparisons visible before a potentially expensive send.
+                    if self.studio_available() {
+                        let opts = &mut self.agents.studio;
+                        if opts.mode != StudioMode::Standard && opts.kit.is_empty() {
+                            opts.kit = "learnspace".into();
                         }
-                    }
-                    // A description typed: draw it as an editable icon instead of sending it.
-                    if !self.read_only && self.ready() && !self.running && self.images.is_empty() && !self.draft.trim().is_empty() {
-                        let label = tr(VECTOR_ASK);
-                        let resp = pill(ui, t, label, true);
-                        a11y::named_button(&resp, label);
-                        let hint = tr("Draw the description as an icon whose points and strokes stay editable, without sending it to the agent");
-                        if resp.on_hover_text(hint).clicked() {
-                            *action = Some(Action::GenerateVector(self.draft.trim().to_string()));
+                        let notice = match opts.mode {
+                            StudioMode::Compare => Some("One request · 2 canvas pages and 2 local React projects. Uses several model calls."),
+                            StudioMode::Benchmark => Some("Two generations · Studio Pro and Goal 13. Multiple model calls."),
+                            _ => None,
+                        };
+                        if let Some(msg) = notice {
+                            ui.label(RichText::new(tr(msg)).font(regular(11.0)).color(t.text_secondary));
                         }
-                        ui.add_space(4.0);
-                    }
-                    // The tone dial for selected text, beside the Rewrite request. It shows without
-                    // a model too, to say what it needs.
-                    if self.sel_kind == SelKind::Text
-                        && !layers.is_empty()
-                        && self.images.is_empty()
-                        && !self.running
-                        && self.draft.trim().is_empty()
-                        && !self.read_only
-                    {
-                        let ready = self.ready();
-                        if let Some(a) = tone_dial(ui, t, &mut self.tone, ready) {
-                            *action = Some(a);
-                        }
-                        ui.add_space(4.0);
                     }
                     let id = ui.scope_id().with("agent-composer");
                     self.composer_id = Some(id);
@@ -1856,6 +1826,7 @@ impl Chat {
                     };
                     let pick = |i: usize| if naming_layers { Action::Mention(i) } else { Action::PickSkill(i) };
                     let listing = !rows.is_empty() && self.composer_focused;
+                    let mut pressing_row = false;
                     if listing {
                         self.mention_pick = self.mention_pick.min(rows.len() - 1);
                         let n = rows.len();
@@ -1872,13 +1843,16 @@ impl Chat {
                         if key(ui, egui::Key::Escape) {
                             self.mention_closed = self.mention.as_ref().or(self.slash.as_ref()).map(|(at, _)| *at);
                         }
-                        if let Some(i) = mention_list(ui, t, &rows, self.mention_pick) {
+                        if let Some(i) = mention_list(ui, t, &rows, self.mention_pick, &mut pressing_row) {
                             *action = Some(pick(i));
                         }
                         ui.add_space(4.0);
                     }
-                    let hint =
-                        if self.ready() { tr("Describe what to design… @ names a layer, / adds a skill") } else { tr("Connect a model to start") };
+                    let hint = if self.ready() {
+                        if self.read_only { tr("Ask a question…") } else { tr("Describe your idea…") }
+                    } else {
+                        tr("Connect a model to start")
+                    };
                     let response = ui.add_enabled(
                         self.ready(),
                         egui::TextEdit::multiline(&mut self.draft)
@@ -1889,24 +1863,41 @@ impl Chat {
                             .hint_text(hint)
                             .font(regular(12.0)),
                     );
+                    response.ctx.accesskit_node_builder(response.id, |node| node.set_label(hint));
                     crate::shortcuts::release_field_for_save(&response);
                     self.composer_focused = response.has_focus();
-                    // Which @ is being typed, from the cursor.
-                    let cursor = egui::TextEdit::load_state(ui.ctx(), id).and_then(|s| s.cursor.char_range()).map(|r| r.primary.index.0);
-                    let cursor = cursor.filter(|_| response.has_focus());
-                    let typed = cursor.and_then(|c| token_query(&self.draft, c, '@'));
-                    let slashed = cursor.and_then(|c| token_query(&self.draft, c, '/'));
-                    let anchor = |q: &Option<(usize, String)>| q.as_ref().map(|(at, _)| *at);
-                    if anchor(&typed).or(anchor(&slashed)) != anchor(&self.mention).or(anchor(&self.slash)) {
-                        self.mention_pick = 0;
-                    }
-                    self.mention = typed.filter(|(at, _)| self.mention_closed != Some(*at));
-                    self.slash = slashed.filter(|(at, _)| self.mention_closed != Some(*at));
-                    if self.mention.is_none() && self.slash.is_none() && typed_closed_gone(&self.draft, self.mention_closed) {
-                        self.mention_closed = None;
+                    // Pressing a suggestion moves focus off the editor before the release.
+                    // Keep its query until dispatch consumes the choice, including keyboard picks.
+                    if pressing_row || matches!(action, Some(Action::PickSkill(_) | Action::Mention(_))) {
+                        response.request_focus();
+                        self.composer_focused = true;
+                    } else {
+                        // Which @ is being typed, from the cursor.
+                        let cursor = egui::TextEdit::load_state(ui.ctx(), id).and_then(|s| s.cursor.char_range()).map(|r| r.primary.index.0);
+                        let cursor = cursor.filter(|_| response.has_focus());
+                        let typed = cursor.and_then(|c| token_query(&self.draft, c, '@'));
+                        let slashed = cursor.and_then(|c| token_query(&self.draft, c, '/'));
+                        let anchor = |q: &Option<(usize, String)>| q.as_ref().map(|(at, _)| *at);
+                        if anchor(&typed).or(anchor(&slashed)) != anchor(&self.mention).or(anchor(&self.slash)) {
+                            self.mention_pick = 0;
+                        }
+                        self.mention = typed.filter(|(at, _)| self.mention_closed != Some(*at));
+                        self.slash = slashed.filter(|(at, _)| self.mention_closed != Some(*at));
+                        if self.mention.is_none() && self.slash.is_none() && typed_closed_gone(&self.draft, self.mention_closed) {
+                            self.mention_closed = None;
+                        }
                     }
                     if std::mem::take(&mut self.focus_composer) && self.ready() {
                         response.request_focus();
+                    }
+                    // Let the suggestion list consume Tab before egui moves to another field.
+                    if listing && response.has_focus() && (self.slash.is_some() || self.mention.is_some()) {
+                        ui.memory_mut(|m| {
+                            m.set_focus_lock_filter(
+                                id,
+                                egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: false },
+                            );
+                        });
                     }
                     if !listing && response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift) {
                         // The newline the key typed is not part of the request.
@@ -1914,92 +1905,146 @@ impl Chat {
                         *action = Some(Action::Send);
                     }
                     ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        let attach = pill(ui, t, "+", false);
-                        a11y::menu_button(&attach, tr("Attach"), a11y::menu_open(&attach));
-                        let attach = attach.on_hover_text(tr("Attach an image or the selection. You can also drop an image on this panel."));
-                        let has_selection = !self.selection.is_empty();
-                        crate::right::menu_popup(&attach).show(|ui| {
-                            if crate::right::menu_item(ui, tr("Paste image from clipboard"), "") {
-                                *action = Some(Action::PasteImage);
-                                ui.close();
-                            }
-                            if has_selection && crate::right::menu_item(ui, tr("Attach the selection as an image"), "") {
-                                *action = Some(Action::AttachRender);
-                                ui.close();
-                            }
-                            ui.separator();
-                            let check = check_mark(self.agents.review, tr("Always check with a screenshot"));
-                            let resp = ui.add(egui::Button::new(check).frame(false));
-                            a11y::toggle(&resp, tr("Always check with a screenshot"), self.agents.review);
-                            if resp
-                                .on_hover_text(tr(
-                                    "On: after every answer that changed the canvas, the agent takes a screenshot, compares it with the request and fixes what is off (one more request). Off: it takes one only when it decides to.",
-                                ))
-                                .clicked()
-                            {
-                                *action = Some(Action::ToggleReview);
-                                ui.close();
-                            }
-                        });
-                        self.model_chip(ui, t, action);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            // While the agent works, Enter queues the request; the button stops it.
-                            let can_send = self.running || (!self.draft.trim().is_empty() && self.ready());
-                            if send_button(ui, t, self.running, can_send) {
-                                *action = Some(if self.running { Action::Stop } else { Action::Send });
-                            }
-                            ui.add_space(2.0);
-                            // Developer Mode builds nothing, so it has no versions to choose.
-                            if !self.read_only {
-                                let v = self.agents.variants.clamp(1, 3);
-                                let resp = pill(ui, t, &format!("×{v}"), v > 1);
-                                a11y::button(&resp, &trf("Versions: {count}", &[("count", &v)]));
-                                if resp.on_hover_text(tr("How many versions of the design to build")).clicked() {
-                                    *action = Some(Action::CycleVariants);
-                                }
-                            }
-                            let (label, hint) = if self.auto {
-                                (tr("Auto"), tr("Everything runs without asking; files stay in the folders agents may use"))
-                            } else {
-                                (tr("Ask"), tr("Files and network ask first"))
-                            };
-                            let resp = pill(ui, t, label, self.auto);
-                            a11y::toggle(&resp, tr("Run everything without asking"), self.auto);
-                            if resp.on_hover_text(hint).clicked() {
-                                *action = Some(Action::ToggleAuto);
-                            }
-                        });
-                    });
+                    self.composer_toolbar(ui, t, action, !layers.is_empty());
                 });
         });
-        if self.usage.input.saturating_add(self.usage.output) > 0 {
-            inset(ui, |ui| {
-                ui.add_space(2.0);
-                ui.label(RichText::new(self.usage_line()).font(regular(9.5)).color(t.text_tertiary));
-            });
-        }
         ui.add_space(8.0);
     }
 
-    /// The connection and model in use; its menu switches either.
-    fn model_chip(&mut self, ui: &mut Ui, t: &Tokens, action: &mut Option<Action>) {
+    fn composer_toolbar(&mut self, ui: &mut Ui, t: &Tokens, action: &mut Option<Action>, selected: bool) {
+        ui.horizontal(|ui| {
+            let attach = icon_response(ui, icons::Icon::Plus, tr("Attach"));
+            crate::right::menu_popup(&attach).show(|ui| self.attachment_menu(ui, t, action, selected));
+            let options = icon_response(ui, icons::Icon::Adjust, tr("Agent settings"));
+            crate::right::menu_popup(&options).show(|ui| self.agent_preferences(ui, t, action));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // While the agent works, Enter queues the request; the button stops it.
+                let can_send = self.running || (!self.draft.trim().is_empty() && self.ready());
+                if send_button(ui, t, self.running, can_send) {
+                    *action = Some(if self.running { Action::Stop } else { Action::Send });
+                }
+                if self.auto {
+                    let resp = pill(ui, t, tr("Auto"), true);
+                    a11y::toggle(&resp, tr("Auto"), true);
+                    if resp.on_hover_text(tr("Everything runs without asking; files stay in the folders agents may use")).clicked() {
+                        *action = Some(Action::ToggleAuto);
+                    }
+                }
+                if !self.read_only && self.agents.studio.mode == StudioMode::Standard && self.agents.variants > 1 {
+                    let v = self.agents.variants.clamp(1, 3);
+                    let resp = pill(ui, t, &format!("×{v}"), true);
+                    a11y::button(&resp, &trf("Versions: {count}", &[("count", &v)]));
+                    if resp.on_hover_text(tr("How many versions of the design to build")).clicked() {
+                        *action = Some(Action::CycleVariants);
+                    }
+                }
+            });
+        });
+    }
+
+    fn attachment_menu(&mut self, ui: &mut Ui, t: &Tokens, action: &mut Option<Action>, selected: bool) {
+        if crate::right::menu_item(ui, tr("Paste image from clipboard"), "") {
+            *action = Some(Action::PasteImage);
+            ui.close();
+        }
+        if !self.selection.is_empty() && crate::right::menu_item(ui, tr("Attach the selection as an image"), "") {
+            *action = Some(Action::AttachRender);
+            ui.close();
+        }
+        if !self.read_only && !self.running {
+            if !self.images.is_empty() && self.ready() {
+                if crate::right::menu_item(ui, tr("Rebuild as editable layers"), "") {
+                    *action = Some(Action::Rebuild);
+                    ui.close();
+                }
+            } else if !self.draft.trim().is_empty() && self.ready() {
+                if crate::right::menu_item(ui, tr(VECTOR_ASK), "") {
+                    *action = Some(Action::GenerateVector(self.draft.trim().to_string()));
+                    ui.close();
+                }
+            } else if selected && self.images.is_empty() && self.draft.trim().is_empty() {
+                ui.separator();
+                if self.ready() {
+                    for ask in selection_asks(self.sel_kind) {
+                        if crate::right::menu_item(ui, tr(ask), "") {
+                            *action = Some(Action::SendText(tr(ask).to_string()));
+                            ui.close();
+                        }
+                    }
+                    if crate::right::menu_item(ui, tr(RENAME_ASK), "") {
+                        *action = Some(Action::RenameLayers);
+                        ui.close();
+                    }
+                }
+                if self.sel_kind == SelKind::Text {
+                    let ready = self.ready();
+                    ui.menu_button(tr("Tone"), |ui| {
+                        ui.set_width(210.0);
+                        if let Some(a) = tone_dial(ui, t, &mut self.tone, ready) {
+                            *action = Some(a);
+                            ui.close();
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    fn agent_preferences(&mut self, ui: &mut Ui, t: &Tokens, action: &mut Option<Action>) {
+        ui.set_min_width(212.0);
+        ui.spacing_mut().interact_size.y = 26.0;
+        if self.studio_available() {
+            let previous_designers = self.agents.studio.designers;
+            studio_controls(ui, self);
+            if self.agents.studio.designers != previous_designers {
+                self.save();
+            }
+            ui.separator();
+        }
+        self.model_menu(ui, action);
+        if !self.read_only && self.agents.studio.mode == StudioMode::Standard {
+            let v = self.agents.variants.clamp(1, 3);
+            if crate::right::menu_item(ui, tr("Versions"), &format!("×{v}")) {
+                *action = Some(Action::CycleVariants);
+                ui.close();
+            }
+        }
+        ui.separator();
+        let check = check_mark(self.agents.review, tr("Always check with a screenshot"));
+        let resp = ui.add(egui::Button::new(check).frame(false));
+        a11y::toggle(&resp, tr("Always check with a screenshot"), self.agents.review);
+        if resp.on_hover_text(tr("Check each canvas change against the request. This may use one more model call.")).clicked() {
+            *action = Some(Action::ToggleReview);
+            ui.close();
+        }
+        let label = tr("Run everything without asking");
+        let resp = ui.add(egui::Button::new(check_mark(self.auto, label)).frame(false));
+        a11y::toggle(&resp, label, self.auto);
+        if resp.on_hover_text(tr("When enabled, files and network requests run without approval.")).clicked() {
+            *action = Some(Action::ToggleAuto);
+            ui.close();
+        }
+        if self.usage.input.saturating_add(self.usage.output) > 0 {
+            ui.separator();
+            ui.label(RichText::new(self.usage_line()).font(regular(10.5)).color(t.text_secondary));
+        }
+    }
+
+    fn studio_available(&self) -> bool {
+        !self.read_only && !self.running && self.agents.active().is_some_and(|p| p.kind == ApiKind::Codex)
+    }
+
+    fn model_menu(&self, ui: &mut Ui, action: &mut Option<Action>) {
         let Some(p) = self.agents.active().filter(|p| p.ready()) else {
-            let resp = pill(ui, t, tr("Connect a model"), false);
-            a11y::named_button(&resp, tr("Connect a model"));
-            if resp.clicked() {
+            if crate::right::menu_item(ui, tr("Connect a model"), "") {
                 *action = Some(Action::OpenSettings);
+                ui.close();
             }
             return;
         };
-        // The chip names the model; a subscription on its default model names the program.
-        let text = if p.model.is_empty() { p.name.clone() } else { p.model.clone() };
-        let full = if p.model.is_empty() { format!("{} · {}", p.name, tr(p.model_label())) } else { format!("{} · {}", p.name, p.model) };
-        let max = (ui.available_width() - 100.0).max(60.0);
-        let shown = widgets::elide_font(ui, &text, max - 18.0, regular(10.5));
-        let resp = pill(ui, t, &format!("{shown} ▾"), false);
-        a11y::menu_button(&resp, &trf("Model: {model}", &[("model", &full)]), a11y::menu_open(&resp));
-        let resp = resp.on_hover_text(&full);
+        let text = if p.model.is_empty() { &p.name } else { &p.model };
+        let shown = widgets::elide_font(ui, text, 156.0, regular(11.0));
+        let caption = trf("Model: {model}", &[("model", &shown)]);
         let models = p.models.clone();
         let current = p.model.clone();
         let cli = p.kind.is_cli();
@@ -2011,7 +2056,7 @@ impl Chat {
             .filter(|(i, _)| *i != self.agents.active)
             .map(|(i, p)| (i, format!("{} · {}", p.name, if p.model.is_empty() { tr(p.model_label()) } else { p.model.as_str() })))
             .collect();
-        crate::right::menu_popup(&resp).show(|ui| {
+        ui.menu_button(caption, |ui| {
             egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                 if cli && crate::right::menu_item(ui, &check_mark(current.is_empty(), tr("Default model")), "") {
                     *action = Some(Action::UseModel(String::new()));
@@ -2420,7 +2465,61 @@ fn pill(ui: &mut Ui, t: &Tokens, label: &str, on: bool) -> egui::Response {
     resp
 }
 
-/// The round Send (or Stop) button.
+/// Studio preferences stay out of the typing area.
+fn studio_controls(ui: &mut Ui, chat: &mut Chat) {
+    let opts = &mut chat.agents.studio;
+    let modes = [
+        (StudioMode::Standard, "Standard"),
+        (StudioMode::StudioPro, "Studio Pro"),
+        (StudioMode::DualStandard, "Dual · Standard"),
+        (StudioMode::DualFast, "Dual · Fast"),
+        (StudioMode::Benchmark, "Pro vs 13"),
+        (StudioMode::Native, "Studio · Canvas"),
+        (StudioMode::React, "Studio · React"),
+        (StudioMode::FromSelection, "From selection"),
+        (StudioMode::PointEdit, "Point & Edit"),
+        (StudioMode::Compare, "Compare 4"),
+    ];
+    let label = modes.iter().find(|(m, _)| *m == opts.mode).map_or("Standard", |(_, label)| *label);
+    if opts.mode == StudioMode::StudioPro {
+        let approaches = [(1, "Freeform · 1 designer"), (5, "Freeform · 5 designers"), (0, "Structured · Legacy")];
+        let label = approaches.iter().find(|(count, _)| *count == opts.designers).map_or(approaches[0].1, |(_, label)| *label);
+        let caption = format!("{} · {}", tr("Design approach"), tr(label));
+        let menu = ui.menu_button(&caption, |ui| {
+            for (count, label) in approaches {
+                let response = ui.selectable_value(&mut opts.designers, count, tr(label));
+                a11y::menu_item(&response, tr(label), "", Some(opts.designers == count));
+                let response = if count == 5 {
+                    response.on_hover_text(tr("Five designers explore and review alternatives. Uses more model calls."))
+                } else {
+                    response
+                };
+                if response.clicked() {
+                    ui.close();
+                }
+            }
+        });
+        a11y::menu_button(&menu.response, &caption, a11y::menu_open(&menu.response));
+        direction::controls(ui, opts);
+    }
+    if opts.mode != StudioMode::Standard {
+        ui.menu_button(format!("{} · {}", tr("Design kit"), opts.kit), |ui| {
+            for name in ["learnspace", "operations", "editorial"] {
+                if ui.selectable_value(&mut opts.kit, name.into(), name).clicked() {
+                    ui.close();
+                }
+            }
+        });
+    }
+    ui.menu_button(format!("{} · {}", tr("Mode"), tr(label)), |ui| {
+        for (mode, name) in modes {
+            if ui.selectable_value(&mut opts.mode, mode, tr(name)).clicked() {
+                ui.close();
+            }
+        }
+    });
+}
+
 fn send_button(ui: &mut Ui, t: &Tokens, running: bool, enabled: bool) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), if enabled { Sense::click() } else { Sense::hover() });
     let fill = if !enabled {
@@ -3391,6 +3490,14 @@ fn send(app: &mut FigApp, ctx: &egui::Context) {
     // Try again repeats the request as it went: its instructions, skills and images, not what the
     // composer holds now.
     let in_place = retry.as_ref().map_or(in_place, |r| r.one_version);
+    let mut options = retry.as_ref().map_or_else(|| app.chat.agents.studio.clone(), |r| r.studio.clone());
+    if app.chat.turn_read_only || in_place || !app.chat.agents.active().is_some_and(|p| p.kind == ApiKind::Codex) {
+        options.mode = StudioMode::Standard;
+    }
+    if matches!(options.mode, StudioMode::PointEdit | StudioMode::FromSelection) && layers.is_empty() {
+        app.chat.error = Some(tr("Select a frame or layer on the canvas first.").to_string());
+        return;
+    }
     let (hidden, skill_names, image_names, images) = match retry {
         Some(r) => (r.hidden, r.skills, r.image_names, r.images),
         None => {
@@ -3408,6 +3515,7 @@ fn send(app: &mut FigApp, ctx: &egui::Context) {
         }
     };
     app.chat.last_sent = Some(SentRequest {
+        studio: options.clone(),
         text: text.clone(),
         hidden: hidden.clone(),
         skills: skill_names.clone(),
@@ -3419,7 +3527,7 @@ fn send(app: &mut FigApp, ctx: &egui::Context) {
         conv: app.chat.conv(),
     });
     // Developer Mode makes no versions: it changes nothing.
-    let variants = if in_place || app.chat.turn_read_only { 1 } else { app.chat.agents.variants.clamp(1, 3) };
+    let variants = if options.mode != StudioMode::Standard || in_place || app.chat.turn_read_only { 1 } else { app.chat.agents.variants.clamp(1, 3) };
     let mut model_text = text.clone();
     if !hidden.trim().is_empty() {
         model_text.push_str("\n\n");
@@ -3432,7 +3540,7 @@ fn send(app: &mut FigApp, ctx: &egui::Context) {
     app.chat.draft.clear();
     app.chat.error = None;
     if !layers.is_empty() || !image_names.is_empty() || !skill_names.is_empty() {
-        app.chat.entries.push(Entry::Refs { layers, images: image_names, skills: skill_names });
+        app.chat.entries.push(Entry::Refs { layers: layers.clone(), images: image_names, skills: skill_names });
     }
     if app.chat.turn_read_only {
         app.chat.entries.push(Entry::ReadOnly);
@@ -3449,8 +3557,17 @@ fn send(app: &mut FigApp, ctx: &egui::Context) {
     let read_only = app.chat.turn_read_only;
     let sent = app.chat.worker.as_ref().map(|w| {
         w.set_read_only(read_only);
-        w.send_turn_as(model_text, context, images, read_only)
+        if options.mode == StudioMode::Standard {
+            w.send_turn_as(model_text, context, images, read_only)
+        } else {
+            let ids: Vec<u64> = layers.iter().map(|l| l.id).collect();
+            w.send_studio(model_text, context, images, options, ids)
+        }
     });
+    if matches!(app.chat.agents.studio.mode, StudioMode::Compare | StudioMode::Benchmark) {
+        app.chat.agents.studio.mode = StudioMode::Standard;
+        app.chat.save();
+    }
     if let Some(Err(e)) = sent {
         app.chat.entries.push(Entry::Error(e));
         app.chat.running = false;
@@ -3581,7 +3698,7 @@ fn typed_closed_gone(draft: &str, closed: Option<usize>) -> bool {
 }
 
 /// The list an @ or a / opens (icon, name, what it is); the index clicked.
-fn mention_list(ui: &mut Ui, t: &Tokens, rows: &[(icons::Icon, String, String)], pick: usize) -> Option<usize> {
+fn mention_list(ui: &mut Ui, t: &Tokens, rows: &[(icons::Icon, String, String)], pick: usize, pressing_row: &mut bool) -> Option<usize> {
     let mut picked = None;
     egui::Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.border)).corner_radius(CornerRadius::same(6)).inner_margin(Margin::same(3)).show(
         ui,
@@ -3603,6 +3720,7 @@ fn mention_list(ui: &mut Ui, t: &Tokens, rows: &[(icons::Icon, String, String)],
                 let kind_shown = widgets::elide_font(ui, kind, kind_w, regular(10.0));
                 ui.painter().text(pos2(rect.max.x - 6.0, rect.center().y), egui::Align2::RIGHT_CENTER, kind_shown, regular(10.0), t.text_tertiary);
                 a11y::list_item(&resp, &format!("{name} ({kind})"), i == pick);
+                *pressing_row |= resp.is_pointer_button_down_on();
                 if resp.clicked() {
                     picked = Some(i);
                 }

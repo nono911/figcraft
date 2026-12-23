@@ -70,3 +70,6 @@ craft-automation = { workspace = true, features = ["agents", "ui"] }
 craft-control = { workspace = true }
 # Colour emoji (COLR, sbix, CBDT) in the UI from the system's emoji face; the web build has none.
 craft-ui = { workspace = true, features = ["color_fonts"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+studio-update = { path = "../studio-update" }

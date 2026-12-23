@@ -9,6 +9,7 @@ description = "FigCraft's in-app agent: provider adapters, the tool-call loop an
 workspace = true
 
 [dependencies]
+tempfile = "3"
 figcraft-mcp = { workspace = true }
 figcraft-color = { workspace = true }
 figcraft-doc = { workspace = true }

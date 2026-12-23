@@ -37,6 +37,18 @@ fn prefs(name: &str) -> Prefs {
     Prefs { user_name: name.into(), ..Prefs::default() }
 }
 
+// Studio and the upstream app can coexist on macOS. Seed a different identity
+// in the other app's folder so an accidental cross-profile read is observable.
+fn installed(root: &Path) -> PathBuf {
+    let platform = root.join("appdata");
+    let original = platform.join("FigCraft");
+    let studio = platform.join("FigCraft Studio");
+    let (expected, other) =
+        if cfg!(target_os = "macos") && option_env!("FIGCRAFT_STUDIO_VERSION").is_some() { (studio, original) } else { (original, studio) };
+    write_prefs(&other, &prefs("Other application")).unwrap();
+    expected
+}
+
 /// The user name of the preferences the app starts with from `dir`.
 fn loaded_name(dir: PathBuf) -> Option<String> {
     Desktop::load_from(Some(dir), Arc::new(Mutex::new(None))).prefs.map(|p| p.user_name)
@@ -45,7 +57,7 @@ fn loaded_name(dir: PathBuf) -> Option<String> {
 #[test]
 fn without_a_marker_the_settings_stay_where_they_always_were() {
     let root = root("installed");
-    let old = root.join("appdata").join("FigCraft");
+    let old = installed(&root);
     write_prefs(&old, &prefs("Ada")).unwrap();
     let dir = settings_dir(&probe(&root, Some(root.join("appdata")), None));
     assert_eq!(dir, Some(old.clone()), "the folder every earlier version used");
@@ -57,7 +69,7 @@ fn without_a_marker_the_settings_stay_where_they_always_were() {
 #[test]
 fn a_portable_marker_keeps_the_settings_next_to_the_executable_and_takes_the_old_ones() {
     let root = root("portable");
-    let old = root.join("appdata").join("FigCraft");
+    let old = installed(&root);
     write_prefs(&old, &prefs("Ada")).unwrap();
     std::fs::write(root.join("app").join("portable"), "").unwrap();
     let portable = root.join("app").join("config");
@@ -75,6 +87,8 @@ fn a_portable_marker_keeps_the_settings_next_to_the_executable_and_takes_the_old
 #[test]
 fn a_new_portable_copy_starts_without_settings() {
     let root = root("fresh");
+    let absent = installed(&root);
+    assert!(!absent.exists());
     std::fs::write(root.join("app").join("portable"), "").unwrap();
     let portable = root.join("app").join("config");
     assert_eq!(settings_dir(&probe(&root, Some(root.join("appdata")), None)), Some(portable.clone()));
@@ -108,7 +122,7 @@ fn without_a_platform_folder_there_are_no_settings() {
 fn a_nightly_profile_replaces_every_stable_data_root() {
     let root = root("nightly");
     let profile = root.join("profiles").join("figcraft");
-    let stable = root.join("appdata").join("FigCraft");
+    let stable = installed(&root);
     write_prefs(&stable, &prefs("stable user")).unwrap();
     // The portable marker would decide for a stable start; the profile decides instead.
     std::fs::write(root.join("app").join("portable"), "").unwrap();

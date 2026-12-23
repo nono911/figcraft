@@ -41,8 +41,8 @@ pub(in crate::cmd::edit) fn renditions(rows: Option<&Value>) -> Result<SourceRen
         }
         pixels -= count;
         let data = scratch.images.remove(&hash).ok_or("imageRenditions has no image pixels")?;
-        if !figcraft_render::images::get(&hash, Some(&data), &ImageFilters::NONE, scratch.color_profile)
-            .is_some_and(|pm| (pm.width(), pm.height()) == (w, h))
+        if figcraft_render::images::get(&hash, Some(&data), &ImageFilters::NONE, scratch.color_profile)
+            .is_none_or(|pm| (pm.width(), pm.height()) != (w, h))
         {
             return Err("imageRenditions contains an unreadable full-resolution PNG");
         }

@@ -276,6 +276,30 @@ fn unpack_into(lib: &Library, tgz: &[u8], into: &Path) -> std::result::Result<us
     Ok(icons)
 }
 
+/// In a packaged app the same pinned archive can be installed offline. Never
+/// resolve a caller-provided path or fall back to a network request on failure.
+fn bundled(lib: &Library) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let contents = exe.parent()?.parent()?;
+    if contents.file_name()? != "Contents" {
+        return None;
+    }
+    let path = contents.join("Resources/icons").join(format!("{}.tgz", lib.id));
+    fa::app_owned(|| fa::exists(&path)).then_some(path)
+}
+
+pub fn available_offline(lib: &Library) -> bool {
+    bundled(lib).is_some()
+}
+
+fn verify(lib: &Library, bytes: Vec<u8>) -> std::result::Result<Vec<u8>, String> {
+    let sum = format!("{:x}", Sha256::digest(&bytes));
+    if bytes.len() as u64 != lib.size || sum != lib.sha256 {
+        return Err(format!("{} package size or checksum differs. Nothing was installed.", lib.name));
+    }
+    Ok(bytes)
+}
+
 /// Download `lib`'s archive, reporting bytes read, and check it against its pinned size and sha256.
 fn fetch(lib: &'static Library) -> std::result::Result<Vec<u8>, String> {
     let fail = |e: &dyn std::fmt::Display| format!("couldn't download {}: {e}", lib.name);
@@ -291,11 +315,7 @@ fn fetch(lib: &'static Library) -> std::result::Result<Vec<u8>, String> {
         bytes.extend_from_slice(&chunk[..n]);
         set(lib.id, Download::Running { done: bytes.len() as u64, total: lib.size });
     }
-    let sum = format!("{:x}", Sha256::digest(&bytes));
-    if bytes.len() as u64 != lib.size || sum != lib.sha256 {
-        return Err(format!("{}'s download isn't the expected file (size or checksum differs); nothing was installed", lib.name));
-    }
-    Ok(bytes)
+    verify(lib, bytes)
 }
 
 fn lib_param(cmd: &str, p: &Value) -> Result<&'static Library> {
@@ -327,7 +347,10 @@ fn download(_: &mut Session, p: &Value) -> Result<Value> {
     if matches!(download_state(lib), Some(Download::Running { .. })) || installed(lib) {
         return Ok(state_json(lib));
     }
-    if let Some(why) = fa::network_refused() {
+    let local = bundled(lib);
+    if local.is_none()
+        && let Some(why) = fa::network_refused()
+    {
         return Err(EngineError::Disabled(CMD.into(), why));
     }
     if !downloads_allowed() {
@@ -339,7 +362,11 @@ fn download(_: &mut Session, p: &Value) -> Result<Value> {
     let dir = dir().ok_or_else(|| EngineError::Other("this system has no folder for app data".into()))?;
     set(lib.id, Download::Running { done: 0, total: lib.size });
     let spawned = std::thread::Builder::new().name("figcraft-icon-download".into()).spawn(move || {
-        let done = fetch(lib).and_then(|tgz| unpack(lib, &tgz, &dir));
+        let package = match local {
+            Some(path) => fa::app_owned(|| fa::read_capped(&path, lib.size)).map_err(|e| e.to_string()).and_then(|bytes| verify(lib, bytes)),
+            None => fetch(lib),
+        };
+        let done = package.and_then(|tgz| unpack(lib, &tgz, &dir));
         set(lib.id, done.map_or_else(Download::Failed, |_| Download::Installed));
     });
     if let Err(e) = spawned {
@@ -375,12 +402,38 @@ fn search_cmd(_: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"icons": icons, "total": total}))
 }
 
+/// Exact names plus explicit aliases, in library order. Avoid substring
+/// matches for short actions like "add" or "x".
+fn resolve(name: &str, variant: &str) -> Option<(&'static Library, String)> {
+    if !is_name(name) {
+        return None;
+    }
+    static ALIASES: OnceLock<BTreeMap<String, Vec<String>>> = OnceLock::new();
+    let aliases = ALIASES.get_or_init(|| serde_json::from_str(include_str!("button_icons.json")).unwrap_or_default());
+    for lib in &LIBRARIES {
+        if !lib.variants.contains(&variant) || !installed(lib) {
+            continue;
+        }
+        let index = names(lib, variant);
+        for candidate in std::iter::once(name).chain(aliases.get(name).into_iter().flatten().map(String::as_str)) {
+            if index.binary_search_by(|s| s.as_str().cmp(candidate)).is_ok() {
+                return Some((lib, candidate.to_owned()));
+            }
+        }
+    }
+    None
+}
+
 /// `icons.insert`: an icon as a frame of vector layers, centred on a point.
 fn insert(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "icons.insert";
-    let lib = lib_param(CMD, p)?;
-    let variant = string(p, "variant").unwrap_or_else(|| lib.variants[0].to_string());
     let name = req_string(CMD, p, "name")?;
+    let variant = string(p, "variant").unwrap_or_else(|| "regular".into());
+    let (lib, name) = if p["library"] == "auto" {
+        resolve(&name, &variant).ok_or_else(|| bad(CMD, format!("No installed match for {name}. Check icons.search before drawing a custom SVG.")))?
+    } else {
+        (lib_param(CMD, p)?, name)
+    };
     let size = num(p, "size").unwrap_or(24.0);
     if !(1.0..=4096.0).contains(&size) {
         return Err(bad(CMD, "`size` is from 1 to 4096"));
@@ -402,7 +455,7 @@ fn insert(s: &mut Session, p: &Value) -> Result<Value> {
     let n = doc.get_mut(id)?;
     n.transform = figcraft_geom::Affine::translate(((x - n.width / 2.0).round(), (y - n.height / 2.0).round()));
     s.set_selection(vec![id]);
-    Ok(json!({"id": id}))
+    Ok(json!({"id": id,"library":lib.id,"name":name,"variant":variant}))
 }
 
 /// The icon library commands.
@@ -432,7 +485,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "icons.insert",
             "Insert icon",
-            "{library, name, variant? (Phosphor: regular|thin|light|bold|fill|duotone; Bootstrap: regular|fill; Hugeicons Free: regular), size? (px, 1–4096, default 24), color? (hex or CSS name, default black), x?, y? (its centre; default: the middle of the view)}  places a downloaded icon as a frame of vector layers on the current page and selects it → {id}",
+            "{library (auto for Phosphor, Bootstrap, Hugeicons in order, or a specific library ID), name, variant? (Phosphor: regular|thin|light|bold|fill|duotone; Bootstrap: regular|fill; Hugeicons Free: regular), size? (px, 1–4096, default 24), color? (hex or CSS name, default black), x?, y? (its centre; default: the middle of the view)}  places a downloaded icon as a frame of vector layers on the current page and selects it → {id,library,name,variant}",
             true,
             insert
         ),

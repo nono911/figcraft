@@ -101,7 +101,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
     let choice_id = Id::unique("icons_choice");
     let mut c: Choice = ui.data(|d| d.get_temp(choice_id)).unwrap_or_default();
     let Some(lib) = installed.iter().find(|l| l.id == c.library).or(installed.first()).copied() else {
-        widgets::note(ui, tr("Download an icon library to search its icons and place them in your design."), t.text_secondary);
+        widgets::note(ui, tr("Install a library to browse icons and add them to your design."), t.text_secondary);
         return;
     };
     c.library = lib.id;
@@ -138,7 +138,9 @@ fn offer_downloads(app: &mut FigApp, ui: &mut Ui, installed: &[&Library]) {
         return;
     }
     egui::Frame::NONE.inner_margin(egui::Margin::symmetric(PAD as i8, 4)).show(ui, |ui| {
+        let offline = missing.iter().all(|lib| icons::available_offline(lib));
         for lib in missing {
+            let local = icons::available_offline(lib);
             let state = icons::download_state(lib);
             let label = trf("{name} ({licence})", &[("name", &lib.name), ("licence", &lib.licence)]);
             ui.horizontal(|ui| {
@@ -146,12 +148,26 @@ fn offer_downloads(app: &mut FigApp, ui: &mut Ui, installed: &[&Library]) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match &state {
                     Some(Download::Running { done, total }) => {
                         let percent = (done * 100).checked_div(*total).unwrap_or(0).to_string();
-                        widgets::label(ui, &trf("Downloading… {percent}%", &[("percent", &percent)]), t.text_secondary);
+                        let status = if local { tr("Installing…").to_owned() } else { trf("Downloading… {percent}%", &[("percent", &percent)]) };
+                        widgets::label(ui, &status, t.text_secondary);
                         ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
                     }
                     _ => {
                         let again = matches!(state, Some(Download::Failed(_)));
-                        if widgets::button(ui, if again { tr("Try again") } else { tr("Download") }, false, true).clicked() {
+                        if widgets::button(
+                            ui,
+                            if again {
+                                tr("Try again")
+                            } else if local {
+                                tr("Install")
+                            } else {
+                                tr("Download")
+                            },
+                            false,
+                            true,
+                        )
+                        .clicked()
+                        {
                             match icons::allow_downloads() {
                                 Ok(()) => {
                                     app.run("icons.download", json!({"library": lib.id}));
@@ -166,7 +182,12 @@ fn offer_downloads(app: &mut FigApp, ui: &mut Ui, installed: &[&Library]) {
                 widgets::label(ui, error, t.danger);
             }
         }
-        widgets::label(ui, tr("Each library downloads once from the npm registry and stays on this computer."), t.text_secondary);
+        let note = if offline {
+            tr("Available offline. Install once on this computer.")
+        } else {
+            tr("Missing packages download once from the npm registry.")
+        };
+        widgets::label(ui, note, t.text_secondary);
     });
     widgets::separator(ui);
 }

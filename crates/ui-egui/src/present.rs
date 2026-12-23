@@ -283,10 +283,10 @@ impl Default for PresentView {
 /// How long the hotspot hints take to fade out (seconds).
 const FLASH_SECS: f64 = 0.5;
 
-/// A frame scrolling from one offset to another.
-type ScrollMove = (NodeId, (f64, f64), (f64, f64));
+/// A frame or the whole view scrolling from one offset to another.
+type ScrollMove = (Scroller, (f64, f64), (f64, f64));
 
-/// "Scroll to" in progress: each moving frame with its offsets from and to.
+/// "Scroll to" in progress: each scroller with its offsets from and to.
 struct ScrollAnim {
     frames: Vec<ScrollMove>,
     start: f64,

@@ -1,0 +1,32 @@
+[data-fc-component="Button"][data-fc-variant="primary"] {
+  background: var(--primary, #0150a0) !important;
+  color: var(--primary-foreground, #ffffff) !important;
+  border-color: var(--primary, #0150a0) !important;
+}
+[data-fc-component="Button"][data-fc-variant="secondary"] {
+  background: var(--secondary, #0f2a52) !important;
+  color: var(--secondary-foreground, #e9eef7) !important;
+  border-color: var(--secondary, #0f2a52) !important;
+}
+[data-fc-component="Button"][data-fc-variant="danger"] {
+  background: var(--danger, #e30613) !important;
+  color: var(--primary-foreground, #ffffff) !important;
+  border-color: var(--danger, #e30613) !important;
+}
+[data-fc-component="Button"][data-fc-size="small"] {
+  min-height: var(--control-height-compact, 36px) !important;
+  padding-inline: 12px !important;
+  font-size: 13px !important;
+}
+[data-fc-component="Button"][data-fc-size="medium"] {
+  min-height: var(--control-height, 44px) !important;
+  padding-inline: 16px !important;
+  font-size: 14px !important;
+}
+[data-fc-component="Button"][data-fc-size="large"] {
+  min-height: var(--control-height-large, 48px) !important;
+  padding-inline: 20px !important;
+  font-size: 16px !important;
+}
+
+/* @shared */

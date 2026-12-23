@@ -115,8 +115,15 @@ fn drop_position(places: &[(usize, usize, Rect)], from: usize, pointer_x: f32) -
 /// Draw the top tab bar: Home, document and presenter tabs, new-tab and window controls,
 /// open/close/reorder animation and tab closing, pausing the presenter when going Home.
 pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
+    tab_bar_locked(app, ui, false);
+}
+
+pub(crate) fn tab_bar_locked(app: &mut FigApp, ui: &mut Ui, locked: bool) {
     let t = Tokens::get(ui.ctx());
     egui::Panel::top("tab_bar").exact_size(HEIGHT).frame(egui::Frame::NONE.fill(t.tab_bar)).show(ui, |ui| {
+        if locked {
+            ui.disable();
+        }
         let rect = ui.max_rect();
         let (left_w, buttons_w) = if app.ui.title_bar == TitleBar::Custom { window_buttons(app, ui, rect) } else { (0.0, 0.0) };
         // The strip is laid out from its start, its left, and mirrored across the bar in a
@@ -292,31 +299,8 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
             switch = doc_overflow_menu(app, &resp, (&slots, &views, &t), &mut runs).or(switch);
             x += OVERFLOW_WIDTH;
         }
-        // Presentations live in their own tabs. Switching back to the design keeps the player
-        // state (current screen, navigation history and scroll position) for the return trip.
-        let mut to_present = None;
-        let mut close_present_tab = None;
-        // On screen: mirrored with the strip in a right-to-left window.
-        let strip = flip(Rect::from_min_size(pos2(x, rect.min.y), vec2(present_used, HEIGHT)));
-        note_field_at_press(app, ui, present_on.is_some(), strip);
-        for (tab, &w) in app.ui.presents.iter().skip(present_layout.first).zip(&present_layout.widths) {
-            let active = present_on == Some(tab.id);
-            let (clicked, closed) = present_tab(ui, &t, tab, Rect::from_min_size(pos2(x, rect.min.y), vec2(w, HEIGHT)), active, (rect, rtl));
-            if clicked && !active {
-                to_present = Some(tab.id);
-            }
-            if closed {
-                close_present_tab = Some(tab.id);
-            }
-            x += w;
-            ui.painter().line_segment([pos2(fx(x), rect.min.y + 10.0), pos2(fx(x), rect.max.y - 10.0)], Stroke::new(1.0, t.border));
-        }
-        if present_layout.overflow {
-            let r = flip(Rect::from_min_size(pos2(x, rect.min.y), vec2(OVERFLOW_WIDTH, HEIGHT)));
-            let resp = overflow_button(ui, &t, r, "present_overflow", tr("Open presentations"));
-            to_present = present_overflow_menu(app, &resp, present_on).or(to_present);
-            x += OVERFLOW_WIDTH;
-        }
+        let (present_x, to_present, close_present_tab) = presentation_tabs(app, ui, &t, rect, x, &present_layout, present_used, present_on);
+        x = present_x;
         strip_end(app, ui, &t, rect, x, end_w);
         if let Some(i) = switch {
             pause_present(app);
@@ -353,6 +337,47 @@ pub fn tab_bar(app: &mut FigApp, ui: &mut Ui) {
             ui.ctx().request_repaint();
         }
     });
+}
+
+fn presentation_tabs(
+    app: &mut FigApp,
+    ui: &mut Ui,
+    t: &Tokens,
+    rect: Rect,
+    mut x: f32,
+    present_layout: &TabLayout,
+    present_used: f32,
+    present_on: Option<u64>,
+) -> (f32, Option<u64>, Option<u64>) {
+    let rtl = app.ui.mirrored;
+    let flip = |r: Rect| crate::widgets::flip_rect(rtl, rect, r);
+    let fx = |x: f32| crate::widgets::flip_x(rtl, rect, x);
+    // Presentations live in their own tabs. Switching back to the design keeps the player
+    // state (current screen, navigation history and scroll position) for the return trip.
+    let mut to_present = None;
+    let mut close_present_tab = None;
+    // On screen: mirrored with the strip in a right-to-left window.
+    let strip = flip(Rect::from_min_size(pos2(x, rect.min.y), vec2(present_used, HEIGHT)));
+    note_field_at_press(app, ui, present_on.is_some(), strip);
+    for (tab, &w) in app.ui.presents.iter().skip(present_layout.first).zip(&present_layout.widths) {
+        let active = present_on == Some(tab.id);
+        let (clicked, closed) = present_tab(ui, t, tab, Rect::from_min_size(pos2(x, rect.min.y), vec2(w, HEIGHT)), active, (rect, rtl));
+        if clicked && !active {
+            to_present = Some(tab.id);
+        }
+        if closed {
+            close_present_tab = Some(tab.id);
+        }
+        x += w;
+        ui.painter().line_segment([pos2(fx(x), rect.min.y + 10.0), pos2(fx(x), rect.max.y - 10.0)], Stroke::new(1.0, t.border));
+    }
+    if present_layout.overflow {
+        let r = flip(Rect::from_min_size(pos2(x, rect.min.y), vec2(OVERFLOW_WIDTH, HEIGHT)));
+        let resp = overflow_button(ui, t, r, "present_overflow", tr("Open presentations"));
+        to_present = present_overflow_menu(app, &resp, present_on).or(to_present);
+        x += OVERFLOW_WIDTH;
+    }
+    (x, to_present, close_present_tab)
 }
 
 /// The new-tab button at `x` after the last tab, the bell and the theme toggle at the strip's end

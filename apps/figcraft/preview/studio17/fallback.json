@@ -1,0 +1,41 @@
+{
+  "minimalist-ui": [{"heading":"Editorial restraint","text":"Group related controls using alignment and space. Prefer flat surfaces, precise separators, a quiet warm canvas and one strong contrast for the main action. Reserve color for meaningful state. Use a readable type scale and simplify the mobile order."}],
+  "ui-ux-pro-max": [
+    {"heading": "Product UI and accessibility", "text": "Identify the user role, recurring actions and most consequential decisions before designing. Use visual hierarchy, predictable navigation, accessible contrast, clear feedback, keyboard focus and comfortably sized controls."},
+    {"heading": "Analytics dashboards and reporting", "text": "Order metrics by decision value. Use line charts for time series, sorted bars for category comparisons and tables for exact values. Label units, axes and filters. Use qualitative labels and shape alongside color for statuses."}
+  ],
+  "design-taste-frontend": [
+    {"heading": "Art direction for landing pages", "text": "Derive an authentic visual vocabulary from the subject, brand and audience. Establish distinct typography, a consistent palette and varied compositions with a clear section rhythm. Keep ornamental content subordinate to the product story."},
+    {"heading": "Design critique", "text": "Reassess headline wrapping, white space, redundant cards, invented labels and incoherent illustration. Let different sections have different shapes while preserving grid relationships."}
+  ],
+  "high-end-visual-design": [
+    {"heading": "Material, atmosphere and hierarchy", "text": "Choose a coherent material and lighting language. Pair expressive headlines with legible supporting type. Use deliberate optical alignment, clear spatial relationships and concentrated visual detail near focal points."}
+  ],
+  "frontend-design": [
+    {"heading": "Distinctive subject-led direction", "text": "Choose a visual point of view that reflects this exact organization and audience. Build a typographic hierarchy, an intentional palette and one memorable compositional feature. Inspect the design at actual viewing size and refine distracting details."}
+  ],
+  "gpt-taste": [
+    {"heading": "Marketing layout and visual rhythm", "text": "Sequence a page through discovery, product explanation, evidence and action. Ensure headline wraps look considered, media dimensions are credible, grouped grid elements fit without accidental gaps and transitions support the narrative."}
+  ],
+  "stitch-design-taste": [
+    {"heading": "Coherent screen contracts", "text": "Describe the atmosphere in concrete visual terms and record role-based colors, type scale, grid, surface treatments and component states. Carry that contract between screens so navigation, controls and text remain recognizable."}
+  ],
+  "unslop": [
+    {"heading": "Interface copy and editorial review", "text": "Use task-specific nouns and active verbs. Retain the truth, numbers and terminology established by the brief. Remove repetitive claims, padded headings, slogans and unnecessary status badges. Name actions by the effect users can expect."}
+  ],
+  "brandkit": [
+    {"heading": "Brand identity system", "text": "Start with audience, market position, differentiator and desired perception. Derive an identity with an understandable concept, a scalable mark, palette roles, a type hierarchy and consistent image direction. Demonstrate the mark in realistic medium-specific applications."}
+  ],
+  "design-system": [
+    {"heading": "Token hierarchy and component specifications", "text": "Keep raw values in primitive tokens, assign intent through semantic tokens and bind component values by semantic role. Specify each component anatomy, variants, sizes and interaction states, with a consistent spacing and type scale."}
+  ],
+  "imagegen-frontend-web": [
+    {"heading": "Web composition and image direction", "text": "Assign each major section its own image purpose and crop. Vary compositions and visual scale while maintaining shared lighting, palette and typography. Keep text readable and transitions between sections visually deliberate."}
+  ],
+  "imagegen-frontend-mobile": [
+    {"heading": "Mobile screen art direction", "text": "Prioritize app content, readable controls, safe areas and consistent navigation. Establish a shared image and palette treatment across the flow. Make each screen perform a clear task, with focused touch targets and coherent hierarchy."}
+  ],
+  "figcraft-design": [
+    {"heading": "Editable design and visual verification", "text": "Resolve the intended screen, audience and design system, preserve established tokens where applicable and group editable elements by function. Inspect actual renders for spacing, hierarchy and content accuracy. Reuse shared components for repeated interaction patterns."}
+  ]
+}

@@ -42,6 +42,14 @@ pub const UI_COMMANDS: &[&str] = &[
     "plugin.import",
     "file.open",
     "file.import",
+    #[cfg(target_os = "macos")]
+    "file.importCodePreview",
+    #[cfg(target_os = "macos")]
+    "file.convertReact",
+    #[cfg(target_os = "macos")]
+    "file.openReact",
+    #[cfg(target_os = "macos")]
+    "file.openLiveRepository",
     "file.placeImage",
     "file.save",
     "file.saveAs",
@@ -135,6 +143,14 @@ pub fn invoke(app: &mut FigApp, id: &str) {
         "help.checkForUpdates" | "app.checkForUpdates" => crate::updates_ui::check(app),
         "plugin.import" => crate::plugins_ui::import_dialog(app),
         "file.import" => app.import_dialog(false),
+        #[cfg(target_os = "macos")]
+        "file.importCodePreview" => crate::code_preview::import_dialog(app),
+        #[cfg(target_os = "macos")]
+        "file.convertReact" => crate::code_preview::react::convert_dialog(app),
+        #[cfg(target_os = "macos")]
+        "file.openReact" => crate::code_preview::react::open_dialog(app),
+        #[cfg(target_os = "macos")]
+        "file.openLiveRepository" => crate::code_preview::studio::open_dialog(app),
         "file.placeImage" => app.import_dialog(true),
         "file.save" => app.save_in_background(),
         "file.saveAs" => app.save_as_dialog(),

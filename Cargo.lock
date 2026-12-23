@@ -3206,6 +3206,7 @@ dependencies = [
  "rustls-native-certs",
  "serde",
  "serde_json",
+ "tempfile",
  "ureq",
  "webpki-root-certs",
 ]
@@ -3574,6 +3575,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "studio-update",
  "toml",
  "wat",
  "web-time",
@@ -7820,6 +7822,19 @@ name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+
+[[package]]
+name = "studio-update"
+version = "0.21.0"
+dependencies = [
+ "rustix 1.1.6",
+ "semver",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "ureq",
+ "zip",
+]
 
 [[package]]
 name = "subsetter"

@@ -131,8 +131,11 @@ pub enum Contrast {
 }
 
 /// Open-source icon sets a brief can name: (name, licence, what it looks like). Nothing is
-/// downloaded; the agent draws icons in the set's manner, or the person imports them.
+/// downloaded by the brief. The canvas can resolve installed library artwork.
 pub const ICON_SETS: &[(&str, &str, &str)] = &[
+    ("Phosphor Icons", "MIT", "Editable library icons with six weights."),
+    ("Bootstrap Icons", "MIT", "Regular and filled symbols for controls."),
+    ("Hugeicons Free", "MIT", "Rounded interface icons."),
     ("Lucide", "ISC", "Clean outline icons on a 24 grid, 2 px strokes, round caps; a wide everyday set."),
     ("Heroicons", "MIT", "Outline (1.5 px) and solid versions at 24, with smaller solid sizes; plain and friendly."),
     ("Tabler Icons", "MIT", "A very large outline set on a 24 grid with 2 px strokes; consistent and neutral."),
@@ -214,7 +217,7 @@ impl Default for Brief {
             radius: Radius::Soft,
             elevation: Elevation::Subtle,
             border: 1.0,
-            icon_set: "Lucide".into(),
+            icon_set: "Phosphor Icons".into(),
             icon_style: IconStyle::Outline,
             icon_stroke: 2.0,
             icon_size: 24,
@@ -568,7 +571,7 @@ impl Brief {
         ));
         let set = ICON_SETS.iter().find(|(n, _, _)| n.eq_ignore_ascii_case(self.icon_set.trim()));
         lines.push(format!(
-            "Icons: {} ({:?}, {} px stroke, {} px){}. Draw each icon as vector paths in that set's manner on a {} grid, or use an icon the user imported; never emoji.",
+            "Icons: {} ({:?}, {} px stroke, {} px){}. Use imported artwork or icons.insert with the requested library or auto. Only draw original vectors on a {} grid if all three catalogs lack a match. Use accessible labels, never emoji.",
             if self.icon_set.trim().is_empty() { "a line icon set" } else { self.icon_set.trim() },
             self.icon_style,
             self.icon_stroke,
@@ -631,7 +634,7 @@ const DECLINED: &str = "declined";
 pub fn tool_definition() -> Value {
     json!({
         "name": TOOL_NAME,
-        "description": "The file's design system, which lives on the page '00 · Design System'. With no arguments: whether that page exists, its frames, its design guidelines, the variable collections, and whether the user chose to go without one in this file. With `skip`: true keeps in the file that the user declined a design system (later conversations then don't propose one); false asks again. With `spec`: make or update it in one undo step: the page (first in the file), the variables (colour ramps, Theme roles with Light/Dark, Sizes), text and shadow styles, the review settings design.audit uses, and a 'Design guidelines' text on the page with the choices tokens can't hold. Spec fields (all optional): product, description, audience, platform (mobile|web|both), language, primary, secondary, accent (hex), neutral (cool|neutral|warm), success, warning, danger, info (hex), modes (light|dark|both), headingFont, bodyFont, monoFont, scale (compact|default|large), spacing (4|8), radius (sharp|soft|round|pill), elevation (flat|subtle|raised), border, iconSet (e.g. Lucide, Heroicons, Tabler Icons, Phosphor, Feather, Material Symbols), iconStyle (outline|filled|duotone), iconStroke, iconSize, tone, imagery, contrast (aa|aaa), notes.",
+        "description": "The file's design system, which lives on the page '00 · Design System'. With no arguments: whether that page exists, its frames, its design guidelines, the variable collections, and whether the user chose to go without one in this file. With `skip`: true keeps in the file that the user declined a design system (later conversations then don't propose one); false asks again. With `spec`: make or update it in one undo step: the page (first in the file), the variables (colour ramps, Theme roles with Light/Dark, Sizes), text and shadow styles, the review settings design.audit uses, and a 'Design guidelines' text on the page with the choices tokens can't hold. Spec fields (all optional): product, description, audience, platform (mobile|web|both), language, primary, secondary, accent (hex), neutral (cool|neutral|warm), success, warning, danger, info (hex), modes (light|dark|both), headingFont, bodyFont, monoFont, scale (compact|default|large), spacing (4|8), radius (sharp|soft|round|pill), elevation (flat|subtle|raised), border, iconSet (e.g. Phosphor Icons, Bootstrap Icons, Hugeicons Free, Lucide, Heroicons, Tabler Icons, Phosphor, Feather, Material Symbols), iconStyle (outline|filled|duotone), iconStroke, iconSize, tone, imagery, contrast (aa|aaa), notes.",
         "inputSchema": {
             "type": "object",
             "properties": {

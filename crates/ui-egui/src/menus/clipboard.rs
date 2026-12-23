@@ -43,7 +43,8 @@ pub(crate) fn paste_event(app: &mut FigApp, event_text: Option<&str>, at: Option
     if app.control_synthetic {
         // Synthetic input is user-like: Dev Mode refuses the paste here too, and only the engine's
         // own copied layers are pasted (the system clipboard is never read).
-        if !(at.is_none() && crate::property_rows::paste(app)) && !dev_mode_refuses(app, "edit.paste") {
+        let pasted_property = at.is_none() && crate::property_rows::paste(app);
+        if !pasted_property && !dev_mode_refuses(app, "edit.paste") {
             app.run("edit.paste", at.map_or(json!({}), |(x, y)| json!({"x": x, "y": y})));
         }
         return;

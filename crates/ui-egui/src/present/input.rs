@@ -1,6 +1,6 @@
 use super::actions::find_trigger;
 use super::chrome::layer_at;
-use super::layout::{Layout, Place};
+use super::layout::{HitOrder, Layout, Place};
 use super::navigate::next_delay;
 use super::scroll::{COAST_MIN, DECAY_DRAG, DECAY_WHEEL, RUBBER_PTS, clamp_scroll, page_settings, rubber_band, scrollers_at, units_per_point};
 use super::transition::{direction_vec, lerp};
@@ -537,7 +537,11 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
     {
         p.fling = Some(Fling { target: t, vel: v, decay: DECAY_WHEEL, bounce: false, at: now });
     }
-    let hits: Vec<(NodeId, Rect)> = hot.iter().rev().filter(|(_, r)| pos.is_some_and(|q| r.contains(q))).copied().collect();
+    let order = HitOrder::new(doc, root);
+    let hits_at = |q: Pos2| -> Vec<(NodeId, Rect)> {
+        hot.iter().rev().filter(|(id, r)| r.contains(q) && order.admits(doc, *id, place.page(q))).copied().collect()
+    };
+    let hits = pos.map_or_else(Vec::new, hits_at);
     if !hits.is_empty() {
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -583,7 +587,7 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
         && start.distance(q) > 6.0
     {
         p.dragged = true;
-        let at_start: Vec<(NodeId, Rect)> = hot.iter().rev().filter(|(_, r)| r.contains(start)).copied().collect();
+        let at_start = hits_at(start);
         // A directional transition starts only on a drag its way (else the drag may scroll).
         let d = q - start;
         let drags =

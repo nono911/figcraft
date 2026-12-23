@@ -303,6 +303,22 @@ impl FigApp {
         motion::end_frame(self);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn setup_agent_frame(&mut self, ctx: &egui::Context) {
+        // The agent's settings are read once, before the first frame lays out the panels: a
+        // window last left on the Agent tab opens on it.
+        if !self.chat.is_loaded() {
+            let path = self.services.agent_config_path();
+            self.chat.ensure_loaded(path);
+            if self.chat.agents.panel {
+                self.ui.left_tab = LeftTab::Agent;
+                self.ui.left_collapsed = false;
+            }
+        }
+        crate::chat::publish_model(self);
+        crate::chat::shortcut(self, ctx);
+    }
+
     fn frame_body(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         // Before anything reads the keys: the window's Escape, which the runtime routes to no
@@ -312,21 +328,8 @@ impl FigApp {
         // target/caret. Outgoing IME receipts run after mutation and cannot authorize it.
         let ime_input = shortcuts::ImeInputBaseline::capture(self);
         let t = theme::Tokens::get(&ctx);
-        // The agent's settings are read once, before the first frame lays out the panels: a
-        // window last left on the Agent tab opens on it.
         #[cfg(not(target_arch = "wasm32"))]
-        if !self.chat.is_loaded() {
-            let path = self.services.agent_config_path();
-            self.chat.ensure_loaded(path);
-            if self.chat.agents.panel {
-                self.ui.left_tab = LeftTab::Agent;
-                self.ui.left_collapsed = false;
-            }
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        crate::chat::publish_model(self);
-        #[cfg(not(target_arch = "wasm32"))]
-        crate::chat::shortcut(self, &ctx);
+        self.setup_agent_frame(&ctx);
         // A field that had the keyboard when the frame began keeps its keys from the shortcuts
         // even if it lets go during the frame (Enter commits it), or as it began (egui drops the
         // focus on Escape before the frame, which cancels the field's edit and nothing else).
@@ -375,6 +378,18 @@ impl FigApp {
         let embed_canvas = view_only && crate::view_only::canvas(self);
         // A presentation in a window of its own plays on whatever this window shows.
         present::show_window(self, &ctx);
+        #[cfg(target_os = "macos")]
+        crate::code_preview::studio::confirm_repository(self, &ctx);
+        #[cfg(target_os = "macos")]
+        crate::code_preview::overview::advance(self, &ctx);
+        #[cfg(target_os = "macos")]
+        if crate::code_preview::studio::show(self, ui) {
+            dialogs::show(self, &ctx);
+            self.toast_ui(&ctx);
+            shortcuts::clear_field_save_marker(&ctx);
+            self.observe_ime(&ctx, false);
+            return;
+        }
         if !view_only {
             tabs::tab_bar(self, ui);
         }
@@ -385,6 +400,10 @@ impl FigApp {
         // presenter), before the panels, the canvas (an open comment thread closes on Escape) and the
         // dialogs: Escape during a drag in that window ends the drag, and nothing else.
         crate::variables_panel::keys(self, &ctx);
+        #[cfg(target_os = "macos")]
+        if self.ui.present.is_none() {
+            self.ui.code_preview.leave();
+        }
         if self.ui.present.is_some() || (view_only && !embed_canvas) {
             // Leaving the editor ends the way back from a main component to its instance.
             self.leave_return_to_instance();

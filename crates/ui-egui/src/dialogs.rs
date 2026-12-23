@@ -45,7 +45,10 @@ pub mod updates_ui;
 pub mod variables_panel;
 pub mod version_compare;
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION: &str = match option_env!("FIGCRAFT_STUDIO_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
 
 /// Where a report goes.
 const ISSUES: &str = "https://github.com/storytold/figcraft/issues";

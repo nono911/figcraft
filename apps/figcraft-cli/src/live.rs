@@ -36,7 +36,9 @@ const SETTINGS_ID: &str = "FigCraft";
 pub fn settings_dir() -> Option<PathBuf> {
     use craft_settings::{Location, Portable, Rule};
     let probe = craft_settings::Probe { platform_config_dir: platform_dir(), ..Default::default() };
-    let resolved = craft_settings::paths::resolve(SETTINGS_ID, &Portable::DEFAULT, &Location::Auto, &probe);
+    // Keep Studio's existing profile on every Mac without encoding the packager's home in Info.plist.
+    let folder = if cfg!(target_os = "macos") && option_env!("FIGCRAFT_STUDIO_VERSION").is_some() { "FigCraft Studio" } else { SETTINGS_ID };
+    let resolved = craft_settings::paths::resolve_named(SETTINGS_ID, folder, &Portable::DEFAULT, &Location::Auto, &probe);
     if resolved.rule == Rule::Fallback {
         return None;
     }

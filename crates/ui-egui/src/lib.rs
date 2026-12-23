@@ -23,6 +23,8 @@ pub mod channel;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod chat;
 pub mod cjk;
+#[cfg(target_os = "macos")]
+mod code_preview;
 mod combo_menu;
 pub mod control;
 #[cfg(not(target_arch = "wasm32"))]
@@ -801,6 +803,8 @@ pub struct UiState {
     pub toast: Option<(String, ToastClock)>,
     /// Every message shown as a toast this session, and the bell's list.
     pub notices: notices::Notices,
+    #[cfg(target_os = "macos")]
+    pub(crate) code_preview: code_preview::State,
     pub present: Option<present::Presenter>,
     pub presents: Vec<present::PresentTab>,
     /// The tab shown last. It is on screen while `present` has a value.
@@ -1079,6 +1083,8 @@ impl Default for UiState {
             icon_gallery: false,
             toast: None,
             notices: notices::Notices::default(),
+            #[cfg(target_os = "macos")]
+            code_preview: code_preview::State::default(),
             present: None,
             presents: Vec::new(),
             present_active: None,

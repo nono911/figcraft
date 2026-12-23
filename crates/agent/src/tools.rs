@@ -6,6 +6,8 @@
 //! of its own, over the same [`Remote`] the API connections use: every call still goes through the
 //! window's control queue, with its routing, screenshots and automation roots.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use craft_agent::{AgentContext, AgentTools, ReadOnly, Review, Roots, Shown, ToolResult, Wanted};
@@ -17,13 +19,14 @@ use crate::bridge::Remote;
 pub struct FigTools {
     server: figcraft_mcp::Server,
     own: Remote,
+    edited: Arc<AtomicBool>,
 }
 
 impl FigTools {
     pub fn new(remote: Remote) -> Self {
         // Its own slot: every request of a call carries that call's check to the window.
         let own = remote.gated();
-        Self { server: figcraft_mcp::Server::new(Box::new(own.clone())), own }
+        Self { server: figcraft_mcp::Server::new(Box::new(own.clone())), own, edited: Arc::default() }
     }
 }
 
@@ -50,6 +53,9 @@ impl AgentTools for FigTools {
         self.own.set_wanted(Some(wanted.clone()));
         let result = self.call(name, args, roots);
         self.own.set_wanted(None);
+        if !result.is_error && crate::session::mutating(name, args) {
+            self.edited.store(true, Ordering::Relaxed);
+        }
         result
     }
 
@@ -89,7 +95,12 @@ impl AgentTools for FigTools {
 
 /// Answer craft-agent's tool calls with [`FigTools`] over `remote` until the agent side is gone.
 pub fn serve(bridge: craft_agent::bridge::Bridge, remote: Remote) {
+    serve_tracking_edits(bridge, remote, Arc::default());
+}
+
+pub(crate) fn serve_tracking_edits(bridge: craft_agent::bridge::Bridge, remote: Remote, edited: Arc<AtomicBool>) {
     let mut tools = FigTools::new(remote);
+    tools.edited = edited;
     // Not confined here: the window confines each request to the agent folders (#3866).
     let roots = Roots::default();
     while bridge.serve_wait(&mut tools, &roots, Duration::from_secs(60)).is_some() {}

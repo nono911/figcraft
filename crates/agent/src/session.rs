@@ -1,6 +1,9 @@
 //! The agent loop: send the conversation, stream the answer, run the tools the model asks for on
 //! the open window, feed the results back, and repeat until it stops asking for tools.
 
+#[path = "studio.rs"]
+mod studio;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -103,9 +106,11 @@ pub struct Agent {
     pub sink: Option<Arc<dyn Fn(ChatEvent) + Send + Sync>>,
     /// Where a command-line agent runs (beside the saved chats); a temporary folder without one.
     pub workdir: Option<PathBuf>,
+    pending_design: Option<studio::Pending>,
     /// The command-line agents' conversation (craft-agent): the program it runs, its session to
     /// resume and the endpoint that serves it FigCraft's tools.
     cli: craft_agent::Agent,
+    cli_edited: Arc<AtomicBool>,
     /// The UI end of `cli`'s tool calls, until the first command-line turn starts the thread that
     /// answers them ([`crate::tools::serve`]).
     tool_bridge: Option<craft_agent::bridge::Bridge>,
@@ -175,7 +180,9 @@ impl Agent {
             reviewed: false,
             sink: None,
             workdir: None,
+            pending_design: None,
             cli,
+            cli_edited: Arc::new(AtomicBool::new(false)),
             tool_bridge: Some(tool_bridge),
             skills: Arc::new(std::sync::RwLock::new(crate::skills::builtins())),
             limits: None,
@@ -205,6 +212,7 @@ impl Agent {
 
     /// Forget the conversation (a new chat), keeping the provider and tools.
     pub fn clear(&mut self) {
+        self.pending_design = None;
         self.messages.clear();
         self.usage = Usage::default();
         self.cli.clear();
@@ -369,10 +377,11 @@ impl Agent {
         }
         let slot = Arc::new(std::sync::Mutex::new(self.tool_bridge.take()));
         let (theirs, remote) = (slot.clone(), self.backend.clone());
+        let edited = self.cli_edited.clone();
         let started = std::thread::Builder::new().name("figcraft-agent-tools".into()).spawn(move || {
             let bridge = theirs.lock().ok().and_then(|mut b| b.take());
             if let Some(bridge) = bridge {
-                crate::tools::serve(bridge, remote);
+                crate::tools::serve_tracking_edits(bridge, remote, edited);
             }
         });
         match started {
@@ -394,11 +403,51 @@ impl Agent {
         out: &dyn Fn(ChatEvent),
         cancel: &Arc<AtomicBool>,
     ) -> Result<(), String> {
+        let before = (self.review.load(Ordering::Relaxed) && !self.reading_only() && !cancel.load(Ordering::Relaxed))
+            .then(|| crate::design_review::roots(&mut self.backend, true))
+            .flatten();
+        self.cli_edited.store(false, Ordering::Relaxed);
+        if self.cli_pass(prompt, images, out, cancel)? {
+            out(ChatEvent::Done { stopped: true });
+            return Ok(());
+        }
+        // One look at the canvas after a turn that changed it, as the API connections do: the
+        // program gets the picture in the same conversation and fixes what it sees.
+        if self.review.load(Ordering::Relaxed)
+            && !self.reading_only()
+            && self.cli_edited.load(Ordering::Relaxed)
+            && !cancel.load(Ordering::Relaxed)
+            && let Some((check, captures)) = self.check_screens(before.as_ref(), out, cancel)
+        {
+            // The request itself is done; a model that can't take the picture leaves it at that.
+            match self.cli_pass(&check, &captures, out, cancel) {
+                Ok(true) => {
+                    out(ChatEvent::Done { stopped: true });
+                    return Ok(());
+                }
+                Ok(false) => {}
+                Err(e) => out(ChatEvent::Text(format!("(The check of the result did not run: {})", crate::neutral::clip(&e, 200)))),
+            }
+        }
+        out(ChatEvent::Done { stopped: false });
+        Ok(())
+    }
+
+    // Each Studio stage uses the shared runner, the same permission gate, and a
+    // fresh MCP grant. Studio handles multi-frame review and completion itself.
+    fn cli_pass(
+        &mut self,
+        prompt: &str,
+        images: &[crate::neutral::Image],
+        out: &dyn Fn(ChatEvent),
+        cancel: &Arc<AtomicBool>,
+    ) -> Result<bool, String> {
         let sink = self.sink.clone().ok_or_else(|| "the agent has no panel to report to".to_string())?;
         self.serve_tools()?;
         // The panel's switches and skills are the same for both kinds of connection.
         self.cli.permission = self.permission.clone();
-        self.cli.review = self.review.clone();
+        // Do not run the generic single screenshot review as well as check_screens.
+        self.cli.review = Arc::new(AtomicBool::new(false));
         self.cli.read_only = self.read_only.clone();
         self.cli.skills = self.skills.clone();
         self.cli.workdir = self.workdir.clone();
@@ -420,8 +469,7 @@ impl Agent {
         let ran = self.cli.run_turn(prompt, None, &images, read_only, &forward, cancel);
         let used = self.cli.usage();
         self.usage = Usage { input: used.input, output: used.output };
-        out(ChatEvent::Done { stopped: ran? });
-        Ok(())
+        ran
     }
 
     fn stream(&mut self, out: &dyn Fn(ChatEvent), cancel: &Arc<AtomicBool>) -> Result<Step, String> {
@@ -584,9 +632,46 @@ impl Agent {
 
     /// Capture the page for a review, shown as a step in the panel.
     fn look(&mut self, out: &dyn Fn(ChatEvent)) -> Option<crate::neutral::Image> {
-        let id = "self-review".to_string();
-        out(ChatEvent::ToolStart { id: id.clone(), name: "screenshot".into(), args: json!({}) });
-        let result = figcraft_mcp::call_tool(&mut self.backend, "screenshot", &json!({}));
+        self.capture(out, None)
+    }
+
+    fn check_screens(
+        &mut self,
+        before: Option<&Value>,
+        out: &dyn Fn(ChatEvent),
+        cancel: &AtomicBool,
+    ) -> Option<(String, Vec<crate::neutral::Image>)> {
+        let ids = before.map(|v| crate::design_review::screens(&mut self.backend, v)).unwrap_or_default();
+        let mut prompt = REVIEW_PROMPT.to_string();
+        let mut images = Vec::new();
+        for id in ids {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            if let Some(image) = self.capture(out, Some(id)) {
+                images.push(image);
+                if let Some(summary) = crate::design_review::describe(&mut self.backend, id) {
+                    prompt.push_str(&summary);
+                    prompt.push('\n');
+                }
+            }
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        if images.is_empty() {
+            images.push(self.look(out)?);
+        } else {
+            prompt.push_str("For newly designed screens also check the structure above against the brief. If repeated controls are detached, use real instances. If content stacks are absolute, apply native auto layout. Preserve deliberate freeform drawing and existing kit bindings. Check the reading order, chart units, small screen reach and action states. Verify changes before reporting, and disclose any gaps.");
+        }
+        Some((prompt, images))
+    }
+
+    fn capture(&mut self, out: &dyn Fn(ChatEvent), frame: Option<u64>) -> Option<crate::neutral::Image> {
+        let id = frame.map_or_else(|| "self-review".to_string(), |f| format!("self-review-{f}"));
+        let args = frame.map_or_else(|| json!({}), |f| json!({"ids":[f]}));
+        out(ChatEvent::ToolStart { id: id.clone(), name: "screenshot".into(), args: args.clone() });
+        let result = figcraft_mcp::call_tool(&mut self.backend, "screenshot", &args);
         let (text, images) = crate::neutral::tool_output(&result);
         let image = images.into_iter().next().filter(|_| !result.is_error);
         out(ChatEvent::ToolEnd {
@@ -605,7 +690,15 @@ impl Agent {
         let cli_kind = resume.as_ref().map(|r| ApiKind::from(r.kind));
         let cli_read_only = resume.as_ref().and_then(|r| r.read_only);
         let cli_session = resume.map(|r| r.session);
-        let file = ContextFile { version: 1, messages: self.messages.clone(), usage: self.usage, cli_kind, cli_session, cli_read_only };
+        let file = ContextFile {
+            version: 1,
+            pending_design: self.pending_design.clone(),
+            messages: self.messages.clone(),
+            usage: self.usage,
+            cli_kind,
+            cli_session,
+            cli_read_only,
+        };
         let bytes = serde_json::to_vec(&file).map_err(|e| format!("can't encode the conversation: {e}"))?;
         crate::config::write_private(path, &bytes)
     }
@@ -617,6 +710,7 @@ impl Agent {
         if file.version != 1 {
             return Err("the conversation file was saved by another version".to_string());
         }
+        self.pending_design = file.pending_design;
         self.messages = file.messages;
         self.usage = file.usage;
         let resume = file.cli_kind.and_then(ApiKind::cli_kind).zip(file.cli_session);
@@ -944,6 +1038,8 @@ const CONTEXT_LEFT_OUT: &str = "[design context left out: no room]";
 
 #[derive(Serialize, Deserialize)]
 struct ContextFile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending_design: Option<studio::Pending>,
     version: u32,
     messages: Vec<Message>,
     usage: Usage,
@@ -1135,6 +1231,7 @@ the page, the variables, the styles and the guidelines. Then lay out the foundat
 When the page exists, read it first (`design_system` with no arguments for its guidelines, design_context for its frames).\n\
 2. Design with the system: Theme colours as {$var: name}, Sizes for spacing and corners, the text and shadow styles, existing components; \
 icons drawn in the brief's set and style, never emoji. Add a raw value only when nothing fits, and say so.\n\
+For new screens plan the reading order and one visual focus per viewport using the selected kit. Build repeated actions as instance.create with component and parent IDs, using the same main component across sizes where appropriate. Use native horizontal/vertical layout for content groups and rows. Inspect the resulting nodes for layout, INSTANCE and boundVariables. Check each viewport individually.\n\
 3. Before you say it is done, load the `Design review` skill and follow it: `design.audit` on what you made, `design.fix` for what it can repair, \
 then a screenshot for what no rule measures; fix what is safe to fix."
         .to_string()
@@ -1142,6 +1239,11 @@ then a screenshot for what no rule measures; fix what is safe to fix."
 
 fn now_id() -> u128 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+}
+
+/// Resume one detached Studio artifact after an interrupted transport.
+pub fn resume_studio_artifact(root: &Path, profile: &Path, stage: &str) -> Result<(), String> {
+    studio::recover_web(root, profile, stage)
 }
 
 #[cfg(test)]

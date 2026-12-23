@@ -190,9 +190,12 @@ impl Presenter {
                 if frames.is_empty() {
                     return false;
                 }
+                self.stop_scrolling();
                 if matches!(tr, Transition::Instant) || dur <= 0.0 {
-                    self.scroll.extend(frames.iter().map(|(f, _, to)| (*f, *to)));
-                    self.rev += 1;
+                    self.scroll_anim = None;
+                    for (target, _, to) in frames {
+                        self.set_offset(target, to);
+                    }
                 } else {
                     self.scroll_anim = Some(ScrollAnim { frames, start: now, dur, easing });
                 }

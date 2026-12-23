@@ -203,3 +203,28 @@ mod tail_tests;
 mod tests;
 #[cfg(test)]
 mod vietnamese_tests;
+
+/// Make the bundled Studio type palette available on reopen, without installing
+/// fonts globally. The editor and headless reader must resolve identical faces.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn load_studio_fonts() {
+    if option_env!("FIGCRAFT_STUDIO_VERSION").is_none() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    let Some(contents) = exe.parent().and_then(std::path::Path::parent) else { return };
+    let path = contents.join("Resources/preview");
+    for file in [
+        "studio16/fonts/NotoSerifThai.ttf",
+        "studio16/fonts/NotoSansThai.ttf",
+        "studio16/fonts/Sarabun.ttf",
+        "design-fonts/Regular.ttf",
+        "design-fonts/Medium.ttf",
+        "design-fonts/SemiBold.ttf",
+        "design-fonts/Bold.ttf",
+    ] {
+        if let Ok(bytes) = std::fs::read(path.join(file)) {
+            fontdb::load_font_bytes(bytes);
+        }
+    }
+}

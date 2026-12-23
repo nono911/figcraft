@@ -1404,3 +1404,47 @@ fn inspect_code_is_kept_whole_in_the_conversation() {
     chat.apply(figcraft_agent::ChatEvent::Code { language: "react".into(), code: code.clone() });
     assert!(matches!(chat.entries.last(), Some(Entry::Code { code: c, .. }) if *c == code), "the block holds the code as Inspect made it");
 }
+
+#[test]
+fn choosing_a_skill_keeps_the_draft_and_attaches_its_instructions() {
+    use egui::{Event, Key, accesskit::Role};
+    for key in [None, Some(Key::Enter), Some(Key::Tab)] {
+        let mut u = crate::layers_drag_tests::Ui::new(figcraft_engine::Session::new());
+        u.ctx.enable_accesskit();
+        u.app.ui.left_tab = crate::LeftTab::Agent;
+        u.app.chat.ensure_loaded(None);
+        u.app.chat.agents.providers = vec![figcraft_agent::Provider::new("Local", figcraft_agent::ApiKind::Codex, "")];
+        let option = |out: &egui::FullOutput, role: Role| {
+            out.platform_output.accesskit_update.as_ref()?.nodes.iter().find_map(|(_, n)| {
+                if n.role() != role || (role == Role::ListBoxOption && !n.label()?.starts_with("Dark mode")) {
+                    return None;
+                }
+                let b = n.bounds()?;
+                Some(egui::pos2((b.x0 + b.x1) as f32 / 2.0, (b.y0 + b.y1) as f32 / 2.0))
+            })
+        };
+        for _ in 0..4 {
+            u.frame(vec![]);
+        }
+        let field = option(&u.frame_output(vec![]), Role::MultilineTextInput).expect("agent input");
+        u.button(field, true);
+        u.button(field, false);
+        u.frame(vec![Event::Text("Example /Dark".into())]);
+        for _ in 0..4 {
+            u.frame(vec![]);
+        }
+        let row = option(&u.frame_output(vec![]), Role::ListBoxOption).expect("matching skill");
+        if let Some(key) = key {
+            u.frame(vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+        } else {
+            u.button(row, true);
+            u.button(row, false);
+        }
+        for _ in 0..2 {
+            u.frame(vec![]);
+        }
+        assert_eq!(u.app.chat.picked_skills, ["Dark mode"], "choice via {key:?}");
+        assert_eq!(u.app.chat.draft, "Example ");
+        assert!(!u.app.chat.running);
+    }
+}

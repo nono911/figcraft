@@ -1373,7 +1373,7 @@ impl Node {
     /// its content casts them as it is, whatever their spread, as the reference tool draws them
     /// (measured, #2777); clipping its content again brings the spread back.
     pub fn shadows_spread(&self) -> bool {
-        !(self.kind.is_frame_like() && !self.clip)
+        !self.kind.is_frame_like() || self.clip
     }
 
     /// The spread drop shadow `s` of this node is drawn with: its own, or none (see

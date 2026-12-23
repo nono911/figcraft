@@ -82,9 +82,11 @@ fn platform_dir() -> Option<PathBuf> {
 /// portable keeps its settings; the original stays for an installed app. No platform folder: none.
 pub(crate) fn settings_dir(probe: &craft_settings::Probe) -> Option<PathBuf> {
     use craft_settings::{Location, Portable, Rule};
-    let resolved = craft_settings::paths::resolve(APP_ID, &Portable::DEFAULT, &Location::Auto, probe);
+    // Keep Studio's existing profile on every Mac without encoding the packager's home in Info.plist.
+    let folder = if cfg!(target_os = "macos") && option_env!("FIGCRAFT_STUDIO_VERSION").is_some() { "FigCraft Studio" } else { APP_ID };
+    let resolved = craft_settings::paths::resolve_named(APP_ID, folder, &Portable::DEFAULT, &Location::Auto, probe);
     match (&resolved.rule, &resolved.dir, &probe.platform_config_dir) {
-        (Rule::Portable, Some(dir), Some(platform)) => seed(dir, &platform.join(APP_ID)),
+        (Rule::Portable, Some(dir), Some(platform)) => seed(dir, &platform.join(folder)),
         // The current directory instead: settings would follow wherever the app was started.
         (Rule::Fallback, ..) => return None,
         _ => {}
