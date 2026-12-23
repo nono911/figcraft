@@ -1,3 +1,38 @@
+# FigCraft Studio
+
+Design an interface, try its interactions and edit the linked code from one canvas.
+This fork adds Studio tools for **macOS on Apple Silicon** to [FigCraft](https://github.com/storytold/figcraft).
+
+## What's new in Studio
+
+| Start with | What you can do |
+| --- | --- |
+| A design export | Import a supported ZIP with its pages, artboards and assets. Preview the original interactions or create an editable React and TypeScript project alongside the source copy. |
+| An existing app | Open a trusted React + Vite or Next.js project, including supported App Router and Pages Router routes. Preview desktop and mobile layouts side by side. |
+| A blank canvas | Describe a screen in the Agent panel. Studio can ask a follow-up question, use an optional template and produce an editable native design, a React project or both. |
+
+### Edit directly on the canvas
+
+- Select a layer on the page, double-click a label to edit its text and zoom in for detail. Dynamic expressions stay protected.
+- Drag and resize in **Freeform** or use **Responsive** to reorder and nest elements in the layout.
+- Edit a shared component and see linked instances update. Supported changes write back to HTML, CSS or JSX. External source edits refresh the linked canvas and board previews.
+- Use **Layers** and **Design** for visual editing. Switch to **Developer Mode** to inspect source changes.
+- Try forms, selections, dialogs and navigation in the prototype. Import icons as editable vectors and check spacing, color and typography with Design Audit.
+
+### Explore a design with Studio Pro
+
+In **Agent settings → Studio Pro → Design approach**, choose **Freeform** with one designer for a first draft or five to explore independent alternatives. Studio renders desktop and mobile previews, checks the layouts and can refine them before selection. With five designers, each reviews the other four designs anonymously.
+
+Choose **Canvas + React** to get both outputs. Studio uses the selected React design as a reference for editable native layers. Open `Compare.html` in the output folder to review the pair. The two outputs are separate files. Check typography, spacing and interactions before handoff.
+
+[Import and live editing](apps/figcraft/preview/README.md) · [Studio setup and updates](packaging/studio/README.md) · [MCP integration](docs/mcp.md)
+
+---
+
+## About the upstream FigCraft project
+
+The original project overview and download links below describe upstream FigCraft. Studio features require a build of this fork.
+
 <p align="center">
   <a href="https://getartcraft.com/">
     <picture>
