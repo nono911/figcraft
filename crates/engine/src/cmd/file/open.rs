@@ -114,6 +114,9 @@ pub(super) fn open_recent(s: &mut Session, p: &Value) -> Result<Value> {
 
 pub(crate) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     let variables = variables_param("file.open", p, false)?;
+    if boolean(p, "designCopy").unwrap_or(false) {
+        return super::migration::open_copy(s, p, variables);
+    }
     if string(p, "path").is_none()
         && let Some(d) = string(p, "data")
     {
@@ -157,15 +160,18 @@ pub(crate) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let summary = import_summary(&loaded.doc);
     let images_left_out = if native { loaded.images_past_budget } else { 0 };
-    let mut ds = DocState::new(loaded.doc, native.then(|| path.clone()))
-        .with_versions(loaded.versions)
-        .with_branches(loaded.branches)
-        .with_images_left_in_file(&path, images_left_out);
+    let design = rest && matches!(ext(&path).as_str(), "fig" | "json");
+    let state = if design { DocState::imported_design(loaded.doc) } else { DocState::new(loaded.doc, native.then(|| path.clone())) };
+    let mut ds = state.with_versions(loaded.versions).with_branches(loaded.branches).with_images_left_in_file(&path, images_left_out);
     ds.on_disk = on_disk.filter(|_| native);
     s.docs.push(ds);
     s.active = s.docs.len() - 1;
     s.restore_view();
     let mut out = json!({"index": s.active, "summary": summary});
+    // Double-clicking a design in the desktop file manager gets the same review.
+    if design {
+        out["migration"] = super::migration::inventory(&s.ds()?.doc, &ext(&path), None);
+    }
     out[if warnings { "warnings" } else { "repairs" }] = json!(loaded.issues);
     if retryable {
         out["retryWithHigherFigLimits"] = json!(true);
@@ -360,7 +366,9 @@ fn open_data(s: &mut Session, data: &str, p: &Value, variables: Option<&Value>) 
         load_with(&bytes, &name, variables, &figcraft_format::rest::no_images, boolean(p, "higherFigLimits").unwrap_or(false))?;
     let warnings = rest || matches!(ext(&name).as_str(), "svg" | "penpot");
     let summary = import_summary(&loaded.doc);
-    s.docs.push(DocState::new(loaded.doc, None).with_versions(loaded.versions).with_branches(loaded.branches));
+    let design = rest && matches!(ext(&name).as_str(), "fig" | "json");
+    let state = if design { DocState::imported_design(loaded.doc) } else { DocState::new(loaded.doc, None) };
+    s.docs.push(state.with_versions(loaded.versions).with_branches(loaded.branches));
     s.active = s.docs.len() - 1;
     let mut out = json!({"index": s.active, "summary": summary});
     out[if warnings { "warnings" } else { "repairs" }] = json!(loaded.issues);

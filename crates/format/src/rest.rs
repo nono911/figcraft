@@ -197,16 +197,27 @@ pub(crate) fn import_fig(v: &Value, images: ImageResolver) -> Result<(Document, 
 /// [`import_fig`] for the `.fig` import's JSON, whose vectors name their networks by
 /// `vectorNetworkRef`, an index in `networks` (built once each, and far smaller than as JSON).
 /// `max_nodes`: the layer cap, set by the `.fig` import in place of [`MAX_NODES`].
+#[cfg(test)]
 pub(crate) fn import_with_networks(
     v: &Value,
     images: ImageResolver,
     networks: Vec<Option<VectorNetwork>>,
     max_nodes: usize,
 ) -> Result<(Document, Vec<String>), FormatError> {
-    import_parts(v, None, images, networks, max_nodes, ImageFilterModel::DesignArchive, None)
+    import_archive(v, None, images, networks, max_nodes)
 }
 
-/// [`import_with_networks`] that also records each main's Figma identity in its plugin data
+pub(crate) fn import_archive(
+    v: &Value,
+    variables: Option<&Value>,
+    images: ImageResolver,
+    networks: Vec<Option<VectorNetwork>>,
+    max_nodes: usize,
+) -> Result<(Document, Vec<String>), FormatError> {
+    import_parts(v, variables, images, networks, max_nodes, ImageFilterModel::DesignArchive, None)
+}
+
+/// [`import_archive`] that also records each main's Figma identity in its plugin data
 /// (`fig.guid`, `fig.key`, `fig.main`; see `Ctx::record_identity`). Only a clipboard paste asks
 /// for it: a file that is opened carries no identity.
 pub(crate) fn import_with_identity(

@@ -316,7 +316,16 @@ pub(crate) const ENDS_PREVIEW: &[&str] =
 static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl DocState {
-    pub fn new(mut doc: Document, path: Option<String>) -> Self {
+    pub fn new(doc: Document, path: Option<String>) -> Self {
+        Self::initialize(doc, path, false)
+    }
+
+    /// Design archives and REST responses already contain a laid-out snapshot.
+    pub(crate) fn imported_design(doc: Document) -> Self {
+        Self::initialize(doc, None, true)
+    }
+
+    fn initialize(mut doc: Document, path: Option<String>, imported: bool) -> Self {
         if doc.pages.is_empty() {
             doc.repair();
         }
@@ -324,7 +333,11 @@ impl DocState {
         doc.link_layer_text_styles();
         cmd::styles::apply_paint_bindings_on_load(&mut doc);
         components::mark_layer_modes(&mut doc);
-        // Initial import settlement belongs to the saved baseline, not the user's first edit.
+        // Replaying the importer's writes on the first edit would rebuild unrelated
+        // instances and replace their local layout and variable overrides.
+        if imported {
+            doc.take_dirty();
+        }
         let page = doc.current_page.filter(|p| doc.pages.contains(p)).or_else(|| doc.first_page()).unwrap_or(NodeId(0));
         let doc = Arc::new(doc);
         let mut st = Self {

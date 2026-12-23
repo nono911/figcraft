@@ -2,6 +2,8 @@
 //! in a dialog window after the file opens, so the notes don't vanish with a toast. An export that
 //! left something out (`.fig`, `.jam`, a page file) is reported in the same window.
 
+mod migration;
+
 use egui::RichText;
 use serde_json::{Value, json};
 
@@ -31,6 +33,8 @@ pub struct Report {
     /// `notes` as the window shows them, in the UI language (worked out once, not every frame).
     pub shown: Vec<String>,
     pub note_count: usize,
+    pub migration: Option<Value>,
+    focus_pending: bool,
 }
 
 impl Report {
@@ -73,6 +77,8 @@ impl Report {
             appended,
             placed: (command == "file.import" && !appended) || pasted,
             exported: false,
+            migration: result.get("migration").cloned(),
+            focus_pending: true,
             uid: 0,
             notes: Vec::new(),
             shown: Vec::new(),
@@ -94,6 +100,8 @@ impl Report {
             appended: false,
             placed: false,
             exported: true,
+            migration: None,
+            focus_pending: false,
             uid: 0,
             notes: Vec::new(),
             shown: Vec::new(),
@@ -124,8 +132,12 @@ impl Report {
     }
 
     pub fn inspect(&self) -> Value {
-        json!({"name": self.name, "pages": self.pages, "layers": self.layers, "images": self.images,
-            "appended": self.appended, "placed": self.placed, "exported": self.exported, "warnings": self.notes, "warningCount": self.note_count})
+        let mut result = json!({"name": self.name, "pages": self.pages, "layers": self.layers, "images": self.images,
+            "appended": self.appended, "placed": self.placed, "exported": self.exported, "warnings": self.notes, "warningCount": self.note_count});
+        if let Some(migration) = &self.migration {
+            result["migration"] = migration.clone();
+        }
+        result
     }
 }
 
@@ -180,6 +192,9 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
         app.ui.import_report = None;
     }
     let Some(report) = &app.ui.import_report else { return };
+    if report.migration.is_some() {
+        return migration::show(app, ctx);
+    }
     let t = Tokens::get(ctx);
     let mut open = true;
     let mut close_clicked = false;
@@ -258,11 +273,19 @@ pub(crate) fn offer_retry(app: &mut FigApp, command: &str, mut params: Value, pa
         ("file.import", Some(crate::pending_open::ImportTarget { uid: ds.uid, page: ds.page, name: ds.doc.name.clone() }))
     } else {
         // A new tab keeps the existing partial result, including any edits and appended pages.
+        let design_copy = params.get("designCopy") == Some(&Value::Bool(true));
+        let variables = params.get_mut("variables").map(Value::take);
         params = if params.get("path").is_some() {
             json!({"path": params["path"].take()})
         } else {
             json!({"name": params["name"].take(), "data": params["data"].take()})
         };
+        if design_copy {
+            params["designCopy"] = json!(true);
+        }
+        if let Some(v) = variables {
+            params["variables"] = v;
+        }
         ("file.open", None)
     };
     params["higherFigLimits"] = json!(true);

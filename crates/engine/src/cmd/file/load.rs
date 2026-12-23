@@ -163,19 +163,15 @@ fn load_any(
             Ok((doc.into(), false, false))
         }
         _ => {
-            if let Some(r) = load_fig_with_budget(bytes, &file_stem(name_hint), higher) {
+            if let Some(r) = load_fig_with_budget(bytes, &file_stem(name_hint), higher, None, &figcraft_format::rest::no_images) {
                 let (loaded, retryable) = r?;
                 return Ok((loaded, true, retryable));
             }
             if let Some(r) = load_sketch(bytes, &file_stem(name_hint)) {
                 return Ok((r?, true, false));
             }
-            if let Some(r) = figcraft_format::rest::try_import_with(bytes, variables, images) {
-                let (mut doc, warnings) = r.map_err(|e| EngineError::Other(e.to_string()))?;
-                link_instances(&mut doc, false);
-                installed_fonts_first();
-                optical_size_follows_text_size(&mut doc);
-                return Ok((figcraft_format::Loaded { issues: warnings, ..doc.into() }, true, false));
+            if let Some(r) = load_rest(bytes, variables, images) {
+                return Ok((r?, true, false));
             }
             let mut loaded = figcraft_format::load_bytes_with_versions(bytes).map_err(|e| EngineError::Other(e.to_string()))?;
             // Older files saved an untouched default title even after the user chose a filename.
@@ -185,6 +181,20 @@ fn load_any(
             Ok((loaded, false, false))
         }
     }
+}
+
+pub(super) fn load_rest(
+    bytes: &[u8],
+    variables: Option<&Value>,
+    images: figcraft_format::rest::ImageResolver,
+) -> Option<Result<figcraft_format::Loaded>> {
+    figcraft_format::rest::try_import_with(bytes, variables, images).map(|r| {
+        let (mut doc, warnings) = r.map_err(|e| EngineError::Other(e.to_string()))?;
+        link_instances(&mut doc, false);
+        installed_fonts_first();
+        optical_size_follows_text_size(&mut doc);
+        Ok(figcraft_format::Loaded { issues: warnings, ..doc.into() })
+    })
 }
 
 /// Gives `None` when `bytes` are not a `.sketch` file. Then other readers can try.
@@ -480,7 +490,7 @@ fn installed_fonts_first() {
 /// Gives `None` when `bytes` are not a `.fig` file. Then other readers can try.
 #[cfg(test)]
 pub(crate) fn load_fig(bytes: &[u8], name: &str) -> Option<Result<figcraft_format::Loaded>> {
-    load_fig_with_budget(bytes, name, false).map(|r| r.map(|(loaded, _)| loaded))
+    load_fig_with_budget(bytes, name, false, None, &figcraft_format::rest::no_images).map(|r| r.map(|(loaded, _)| loaded))
 }
 
 /// A `.fig` read (`None` when `bytes` are not one) for layers pasted from the clipboard, whose mains keep their Figma identity so
@@ -500,11 +510,17 @@ pub(crate) fn load_fig_pasted(
     }))
 }
 
-fn load_fig_with_budget(bytes: &[u8], name: &str, higher: bool) -> Option<Result<(figcraft_format::Loaded, bool)>> {
+pub(super) fn load_fig_with_budget(
+    bytes: &[u8],
+    name: &str,
+    higher: bool,
+    variables: Option<&Value>,
+    images: figcraft_format::rest::ImageResolver,
+) -> Option<Result<(figcraft_format::Loaded, bool)>> {
     if !figcraft_format::fig::is_fig(bytes) {
         return None;
     }
-    let r = figcraft_format::fig::import_with_budget(bytes, name, higher);
+    let r = figcraft_format::fig::import_design_copy(bytes, name, higher, variables, images);
     Some(r.map_err(|e| if e.retryable { EngineError::FigImportBudget(e.error.to_string()) } else { EngineError::Other(e.error.to_string()) }).map(
         |mut imported| {
             link_instances(&mut imported.doc, true);

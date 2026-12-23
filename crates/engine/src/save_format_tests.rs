@@ -418,3 +418,74 @@ fn implicit_save_protects_legacy_fig_destination() {
         assert_eq!(std::fs::read(&legacy).unwrap(), sentinel);
     }
 }
+
+#[test]
+fn design_copy_fig_is_detached_editable_and_round_trips() {
+    let mut files = SaveFiles::new();
+    let fig = files.path("artwork.fig");
+    let native = files.path("edited.figcraft");
+    let mut s = Session::new();
+    rect(&mut s, "Original");
+    s.execute("file.saveAs", &json!({"path":fig})).unwrap();
+    let before = std::fs::read(&fig).unwrap();
+    let request = json!({"path":fig,"designCopy":true});
+    let imported = s.execute("file.open", &request).unwrap();
+    assert_eq!(imported["migration"]["pages"][0]["layers"], 1);
+    assert!(s.ds().unwrap().is_dirty() && s.ds().unwrap().path.is_none());
+    assert!(s.doc().unwrap().clone().take_dirty().is_empty(), "import writes cannot leak into the first edit");
+    rect(&mut s, "Added");
+    s.execute("file.saveAs", &json!({"path":native})).unwrap();
+    let mut fresh = Session::empty();
+    fresh.execute("file.open", &json!({"path":native})).unwrap();
+    for name in ["Original", "Added"] {
+        assert!(fresh.doc().unwrap().nodes().any(|n| n.name == name));
+    }
+    assert_eq!(std::fs::read(&fig).unwrap(), before);
+    let uid = s.ds().unwrap().uid;
+    s.execute("file.open", &request).unwrap();
+    assert_ne!(s.ds().unwrap().uid, uid);
+    assert!(!s.doc().unwrap().nodes().any(|n| n.name == "Added"));
+}
+
+#[test]
+fn design_copy_resolves_local_variables_only_for_paths_or_explicit_input() {
+    use base64::Engine as _;
+    let mut files = SaveFiles::new();
+    let source = files.path("cards.JSON");
+    let side = files.path("cards.variables.json");
+    let input = json!({"name":"Layout","document":{"id":"0:0","type":"DOCUMENT","children":[
+        {"id":"0:1","type":"CANVAS","name":"First","children":[
+        {"type":"RECTANGLE","id":"1:2","name":"Panel","absoluteBoundingBox":{"x":0,"y":0,"width":60,"height":50},
+        "boundVariables":{"size":{"x":{"type":"VARIABLE_ALIAS","id":"VariableID:1:4"}}}}]},
+        {"id":"0:2","type":"CANVAS","name":"Second","children":[]}]}})
+    .to_string();
+    let variables = json!({"meta":{
+        "variableCollections":{"C":{"id":"C","name":"Dimensions","defaultModeId":"M","modes":[{"modeId":"M","name":"Default"}]}},
+        "variables":{"VariableID:1:4":{"id":"VariableID:1:4","name":"Width","variableCollectionId":"C","resolvedType":"FLOAT","valuesByMode":{"M":60}}}
+    }});
+    std::fs::write(&source, &input).unwrap();
+    std::fs::write(&side, variables.to_string()).unwrap();
+    let mut s = Session::empty();
+    let mut upload = json!({"designCopy":true,"name":source,"data":base64::engine::general_purpose::STANDARD.encode(&input)});
+    let absent = s.execute("file.open", &upload).unwrap();
+    assert_eq!(absent["migration"]["bindings"], 0);
+    assert!(!absent["warnings"].as_array().unwrap().is_empty());
+    upload["variables"] = variables;
+    let local = json!({"designCopy":true,"path":source});
+    for p in [&local, &upload] {
+        let out = s.execute("file.open", p).unwrap();
+        assert_eq!(out["summary"]["pages"], 2);
+        assert_eq!(out["migration"]["bindings"], 1, "{out}");
+        assert_eq!(out["migration"]["variables"], 1);
+        assert_eq!(out["migration"]["pages"][1]["name"], "Second");
+        assert!(s.doc().unwrap().clone().take_dirty().is_empty());
+    }
+    let count = s.docs.len();
+    std::fs::write(&side, "{}").unwrap();
+    assert!(s.execute("file.open", &local).is_err());
+    for name in ["card.json", "card.fig", "card.figcraft"] {
+        assert!(s.execute("file.open", &json!({"designCopy":true,"name":name,"data":"e30="})).is_err());
+    }
+    assert_eq!(s.docs.len(), count);
+    assert_eq!(std::fs::read_to_string(source).unwrap(), input);
+}

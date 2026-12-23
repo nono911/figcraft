@@ -609,3 +609,19 @@ fn media_triggers_and_actions_import() {
         assert!(has(&warnings, needle), "expected warning '{needle}' in {warnings:?}");
     }
 }
+
+#[test]
+fn design_copy_archive_prefers_embedded_ids_and_fills_missing_definitions() {
+    let mut file = file_json();
+    let mut extra = variables_json();
+    let mut local = extra["meta"].clone();
+    local["variables"].as_object_mut().unwrap().retain(|k, _| k == SPACE);
+    file["variableCollections"] = local["variableCollections"].take();
+    file["variables"] = local["variables"].take();
+    extra["meta"]["variables"][SPACE]["name"] = json!("Conflicting width");
+    let (doc, _) = import_archive(&file, Some(&extra), &no_images, vec![], MAX_NODES).unwrap();
+    let home = named(&doc, "Home");
+    assert_eq!(doc.variables.get(SPACE).unwrap().name, "space/md");
+    assert_eq!(home.bound.get("width").map(String::as_str), Some(SPACE));
+    assert_eq!(home.bound.get("fill").map(String::as_str), Some(BRAND));
+}

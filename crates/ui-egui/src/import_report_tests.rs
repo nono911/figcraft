@@ -294,3 +294,72 @@ fn an_export_that_left_something_out_lists_it_in_an_export_report() {
     assert!(texts.iter().any(|t| t.starts_with("Text style links of layers whose font, size")), "{texts:?}");
     assert!(!texts.iter().any(|t| t == "Import report" || t == "Opened as a new document"), "{texts:?}");
 }
+
+#[test]
+fn design_copy_menu_reviews_and_saves_a_new_native_file_only() {
+    use crate::{DialogFuture, Services, layers_drag_tests::Ui};
+    use std::path::PathBuf;
+    struct Picker(PathBuf, PathBuf);
+    impl Services for Picker {
+        fn pick_open(&mut self, _: &str, exts: &[&str]) -> DialogFuture {
+            assert_eq!(exts, ["fig", "json"]);
+            Box::pin(std::future::ready(Some(self.0.clone())))
+        }
+        fn pick_save(&mut self, _: &str, name: &str, exts: &[&str]) -> DialogFuture {
+            assert_eq!(exts, ["figcraft"]);
+            assert!(!name.contains('/'));
+            Box::pin(std::future::ready(Some(self.1.clone())))
+        }
+    }
+    let dir = std::env::temp_dir().join(format!(
+        "design-copy-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let source = dir.join("sample.json");
+    let native = dir.join("copy.figcraft");
+    let existing = dir.join("existing.figcraft");
+    std::fs::write(&existing, "keep").unwrap();
+    let content = json!({"name":"../Sample","document":{"id":"0:0","type":"DOCUMENT","children":[
+        {"type":"CANVAS","name":"Start","id":"0:1","children":[{"type":"FRAME","name":"Card","id":"1:1","children":[]}]}]}})
+    .to_string();
+    std::fs::write(&source, &content).unwrap();
+    let mut ui = Ui::new(Session::empty());
+    ui.ctx.enable_accesskit();
+    for destination in [&source, &existing, &native] {
+        ui.app.services = Box::new(Picker(source.clone(), destination.clone()));
+        crate::menus::invoke(&mut ui.app, "file.migrateDesign");
+        ui.app.poll_dialog(&ui.ctx);
+        let report = ui.app.ui.import_report.as_ref().unwrap().inspect();
+        assert_eq!(report["migration"]["frames"], 1);
+        for _ in 0..5 {
+            ui.frame(vec![]);
+        }
+        let output = ui.frame_output(vec![]);
+        let tree = output.platform_output.accesskit_update.unwrap();
+        for label in ["Close", "Copy report", "Save .figcraft…"] {
+            assert!(tree.nodes.iter().any(|(_, n)| n.role() == egui::accesskit::Role::Button && n.label() == Some(label)), "{label}");
+        }
+        let point = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(t) if t.galley.text().contains(crate::i18n::tr("Save .figcraft…")) => Some(t.pos + t.galley.size() / 2.),
+                _ => None,
+            })
+            .expect("native copy button");
+        ui.frame(vec![egui::Event::PointerMoved(point)]);
+        ui.button(point, true);
+        ui.button(point, false);
+        ui.app.poll_dialog(&ui.ctx);
+        assert!(ui.app.ui.import_report.is_none());
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), content);
+        assert_eq!(std::fs::read_to_string(&existing).unwrap(), "keep");
+        assert_eq!(native.exists(), destination == &native);
+    }
+    let mut fresh = Session::empty();
+    let out = fresh.execute("file.open", &json!({"path":native})).unwrap();
+    assert_eq!(out["summary"]["layers"], 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}

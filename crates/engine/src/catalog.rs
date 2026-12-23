@@ -31,6 +31,7 @@ pub static MENU: &[MenuItem] = &[
     m!("File", "New from template…", "file.newFromTemplate"),
     m!("File", "New window", "window.new"),
     m!("File", "Open…", "file.open"),
+    m!("File", "Import design copy…", "file.migrateDesign"),
     m!("File", "Import from file…", "file.import"),
     #[cfg(target_os = "macos")]
     m!("File", "Import code preview…", "file.importCodePreview"),
@@ -342,7 +343,7 @@ pub fn items() -> impl Iterator<Item = &'static MenuItem> {
 /// Items the parity count leaves out (as it does the `collab.` ones): FigCraft's own, and the
 /// navigation bar's auto-hide and the document tool and export, whose places in the reference menu
 /// aren't recorded here.
-const OWN: [&str; 21] = [
+const OWN: [&str; 22] = [
     "edit.duplicateAsInstances",
     "bool.subtractEach",
     "bool.intersectEach",
@@ -350,6 +351,7 @@ const OWN: [&str; 21] = [
     "file.copyId",
     "file.exportPrototypeHtml",
     "file.newFromTemplate",
+    "file.migrateDesign",
     "file.openLiveRepository",
     "file.newBoard",
     "help.gettingStarted",

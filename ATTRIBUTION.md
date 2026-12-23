@@ -99,3 +99,9 @@ The app, offline renderer and exported projects use the same unmodified files. L
 - [NotoSansThai.ttf](https://github.com/storytold/craft-fonts/blob/24784f1552471dad877558495d2f3acfc50430c5/fonts/noto-sans-thai/NotoSansThai.ttf) — Copyright 2022 The Noto Project Authors (https://github.com/notofonts/thai). OFL-1.1. SHA256 5a1c559bb539583c8a1fd99d1c5b9491e5e14478c9cd2bd0970d5c3096cc9ef8
 - [NotoSerifThai.ttf](https://github.com/google/fonts/blob/main/ofl/notoserifthai/NotoSerifThai%5Bwdth,wght%5D.ttf) — Copyright 2022 The Noto Project Authors (https://github.com/notofonts/thai). OFL-1.1. SHA256 34a7ad11647c845303aabdde639059806c56b84719e5d2ceb28eb038711bdf53
 - [Sarabun.ttf](https://github.com/google/fonts/blob/main/ofl/sarabun/Sarabun-Regular.ttf) — Copyright 2018 The Sarabun Project Authors (https://github.com/cadsondemak/Sarabun). OFL-1.1. SHA256 226d4f368fbc0457990ddef2692679badfd2c1a4e89e5ac4d43c10ba7743b2f1
+
+### Studio import example
+
+The Field Notes files in `examples/migration/` are synthetic examples authored for this repository. The screenshots `docs/images/shot-studio-import.png` and `docs/images/shot-studio-field-notes.png` show that example in Studio.
+
+An external compatibility check used the [USWDS Design Kit Beta](https://github.com/uswds/uswds-for-designers/blob/d607f4d1c14e19f8ed1df2283b9f9290c0853f0b/figma/uswds-design-kit-beta.fig) from the U.S. Web Design System project ([license and exceptions](https://github.com/uswds/uswds-for-designers/blob/d607f4d1c14e19f8ed1df2283b9f9290c0853f0b/LICENSE.md)). SHA-256 `df1c5bfdc6df46e93a2348f529788cba66083d22725198325b2dac352e64bdc8`. That archive and its contents are not distributed here.

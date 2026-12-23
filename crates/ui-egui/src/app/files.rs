@@ -7,12 +7,18 @@ use figcraft_engine::cmd::file::FileSnapshot;
 
 impl FigApp {
     pub fn save_as_dialog(&mut self) {
+        self.save_copy_dialog(false);
+    }
+
+    pub(crate) fn save_copy_dialog(&mut self, native_only: bool) {
         if self.services.downloads() {
             let _ = self.save_download(None);
             return;
         }
         let Ok(name) = self.session.doc().map(|d| d.name.clone()) else { return };
-        self.pick_save(i18n::tr("Save as"), &format!("{name}.figcraft"), &["figcraft", "fig"], |app, mut p| {
+        let name = figcraft_engine::cmd::file::safe_file_name(&name);
+        let exts: &[&str] = if native_only { &["figcraft"] } else { &["figcraft", "fig"] };
+        self.pick_save(i18n::tr("Save as"), &format!("{name}.figcraft"), exts, move |app, mut p| {
             if p.extension().is_none_or(OsStr::is_empty) {
                 if !p.set_extension("figcraft") {
                     app.toast(i18n::tr("Use the .figcraft or .fig extension."));
@@ -32,6 +38,13 @@ impl FigApp {
                 }
             } else if !p.extension().and_then(OsStr::to_str).is_some_and(|e| e.eq_ignore_ascii_case("figcraft") || e.eq_ignore_ascii_case("fig")) {
                 app.toast(i18n::tr("Use the .figcraft or .fig extension."));
+                return;
+            }
+            if native_only
+                && (!p.extension().is_some_and(|e| e.eq_ignore_ascii_case("figcraft"))
+                    || !matches!(p.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound))
+            {
+                app.toast(i18n::tr("Choose a new .figcraft filename to save the imported copy."));
                 return;
             }
             if let Some(r) = app.run("file.saveAs", json!({"path": p.to_string_lossy()})) {

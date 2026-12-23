@@ -141,7 +141,7 @@ pub fn try_import_pasted_with_renditions(
     renditions: &crate::rest::SourceRenditions,
 ) -> Option<Result<(Document, Vec<String>), FormatError>> {
     is_fig(bytes)
-        .then(|| import_inner(bytes, name, MAX_IMAGE_BYTES, false, Some(renditions), image).map(|i| (i.doc, i.warnings)).map_err(|e| e.error))
+        .then(|| import_inner(bytes, name, MAX_IMAGE_BYTES, false, Some(renditions), image, None).map(|i| (i.doc, i.warnings)).map_err(|e| e.error))
 }
 
 /// Information about an import that reached a limit where a larger budget is available.
@@ -165,12 +165,24 @@ pub struct Imported {
 
 /// Try the same import with more room within the existing ceilings, on a 64-bit host.
 pub fn import_with_budget(bytes: &[u8], name: &str, higher: bool) -> Result<Imported, ImportFailure> {
-    import_inner(bytes, name, MAX_IMAGE_BYTES, higher, None, &|_| None)
+    import_inner(bytes, name, MAX_IMAGE_BYTES, higher, None, &|_| None, None)
+}
+
+/// Resolve optional local resources during a design migration. Archive entries take
+/// priority. External image bytes must match the archive's content reference.
+pub fn import_design_copy(
+    bytes: &[u8],
+    name: &str,
+    higher: bool,
+    variables: Option<&serde_json::Value>,
+    images: crate::rest::ImageResolver,
+) -> Result<Imported, ImportFailure> {
+    import_inner(bytes, name, MAX_IMAGE_BYTES, higher, None, images, variables)
 }
 
 #[cfg(test)]
 fn import_with_image_limit(bytes: &[u8], name: &str, image_limit: u64) -> Result<(Document, Vec<String>), FormatError> {
-    import_inner(bytes, name, image_limit, false, None, &|_| None).map(|imported| (imported.doc, imported.warnings)).map_err(|e| e.error)
+    import_inner(bytes, name, image_limit, false, None, &|_| None, None).map(|imported| (imported.doc, imported.warnings)).map_err(|e| e.error)
 }
 
 /// More room for this file only, kept within the decoder and mapper's hard caps.
@@ -192,6 +204,7 @@ fn import_inner(
     higher: bool,
     pasted: Option<&crate::rest::SourceRenditions>,
     external_image: &dyn Fn(&str) -> Option<Vec<u8>>,
+    variables: Option<&serde_json::Value>,
 ) -> Result<Imported, ImportFailure> {
     let mut archive = Archive::open_with(bytes, Limits { max_image: MAX_IMAGE, max_image_total: image_limit }).map_err(fig_err)?;
     // The budgets follow the compressed canvas, which the file itself bounds (its zip member may
@@ -259,7 +272,7 @@ fn import_inner(
     let (mut doc, more) = if let Some(renditions) = pasted {
         crate::rest::import_with_identity(&json, renditions, &images, networks, max_nodes)?
     } else {
-        crate::rest::import_with_networks(&json, &images, networks, max_nodes)?
+        crate::rest::import_archive(&json, variables, &images, networks, max_nodes)?
     };
     if stills.get() > 0 {
         warnings.push(format!("{} video(s) show their still frame: the video isn't in the file or can't play here", stills.get()));

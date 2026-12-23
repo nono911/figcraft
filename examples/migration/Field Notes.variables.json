@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "variableCollections": {
+      "VariableCollectionId:1:3": {
+        "id": "VariableCollectionId:1:3",
+        "name": "Layout",
+        "modes": [
+          {
+            "modeId": "1:0",
+            "name": "Default"
+          }
+        ],
+        "defaultModeId": "1:0"
+      }
+    },
+    "variables": {
+      "VariableID:1:4": {
+        "id": "VariableID:1:4",
+        "name": "Line width",
+        "variableCollectionId": "VariableCollectionId:1:3",
+        "resolvedType": "FLOAT",
+        "valuesByMode": {
+          "1:0": 468
+        }
+      }
+    }
+  }
+}

@@ -49,6 +49,7 @@ pub const UI_COMMANDS: &[&str] = &[
     #[cfg(target_os = "macos")]
     "file.openReact",
     #[cfg(target_os = "macos")]
+    "file.migrateDesign",
     "file.openLiveRepository",
     "file.placeImage",
     "file.save",
@@ -136,6 +137,12 @@ pub fn invoke(app: &mut FigApp, id: &str) {
         // Layers marked on their smart-selection rings duplicate in line, making room in the row.
         "edit.duplicate" if app.ui_context.clone().is_some_and(|ctx| crate::selection_spacing::duplicate_marked(app, &ctx)) => {}
         "file.open" => app.open_dialog(),
+        "file.migrateDesign" => app.pick_file(tr("Import design copy"), &["fig", "json"], false, |app, mut file| {
+            file["designCopy"] = json!(true);
+            if app.run_user("file.open", file).is_some() {
+                app.ui.home = false;
+            }
+        }),
         // From the keyboard, a menu or the Actions palette, typing goes on in what was made.
         "board.nextSticky" | "board.mindMapAdd" | "board.mindMap" | "board.codeBlock" => {
             app.run(id, json!({"edit": true}));

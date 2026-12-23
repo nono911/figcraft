@@ -7,9 +7,20 @@ This fork adds Studio tools for **macOS on Apple Silicon** to [FigCraft](https:/
 
 | Start with | What you can do |
 | --- | --- |
+| A local .fig file or REST file JSON | Review imported layers, component links, fonts and compatibility notes. Save the editable design as a new .figcraft file. |
 | A design export | Import a supported ZIP with its pages, artboards and assets. Preview the original interactions or create an editable React and TypeScript project alongside the source copy. |
 | An existing app | Open a trusted React + Vite or Next.js project, including supported App Router and Pages Router routes. Preview desktop and mobile layouts side by side. |
 | A blank canvas | Describe a screen in the Agent panel. Studio can ask a follow-up question, use an optional template and produce an editable native design, a React project or both. |
+
+### Import an editable design copy
+
+1. Choose **File → Import design copy…** and select a local Figma `.fig` file or supported REST file JSON. Try [Field Notes](examples/migration/) with its two JSON files in the same folder. Select `Field Notes.json`.
+2. Open **Layers by page** to check the page order and counts. Review missing fonts and compatibility notes before handoff. **Copy report** copies the summary as JSON.
+3. Choose **Save .figcraft…** and give the copy a new name. You can edit text, shapes and components in the copy. The source stays unchanged.
+
+![Import summary for the two-page Field Notes example](docs/images/shot-studio-import.png)
+
+[Local resources, automation and migration limits](docs/design-copy.md)
 
 ### Edit directly on the canvas
 

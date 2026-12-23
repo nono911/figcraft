@@ -1,0 +1,366 @@
+{
+  "name": "Field Notes",
+  "document": {
+    "id": "0:0",
+    "name": "Design",
+    "type": "DOCUMENT",
+    "children": [
+      {
+        "id": "0:1",
+        "type": "CANVAS",
+        "name": "Journal",
+        "children": [
+          {
+            "id": "1:1",
+            "type": "FRAME",
+            "name": "Reading list",
+            "absoluteBoundingBox": {
+              "x": 0,
+              "y": 0,
+              "width": 540,
+              "height": 340
+            },
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0.9764705882352941,
+                  "g": 0.9647058823529412,
+                  "b": 0.9372549019607843,
+                  "a": 1
+                }
+              }
+            ],
+            "children": [
+              {
+                "id": "1:2",
+                "type": "TEXT",
+                "name": "FIELD NOTES     /     ISSUE 04",
+                "absoluteBoundingBox": {
+                  "x": 36,
+                  "y": 32,
+                  "width": 440,
+                  "height": 19.5
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0.3215686274509804,
+                      "g": 0.403921568627451,
+                      "b": 0.32941176470588235,
+                      "a": 1
+                    }
+                  }
+                ],
+                "characters": "FIELD NOTES     /     ISSUE 04",
+                "style": {
+                  "fontFamily": "Inter",
+                  "fontWeight": 650,
+                  "fontSize": 13,
+                  "lineHeightPx": 15.6
+                }
+              },
+              {
+                "id": "1:3",
+                "type": "RECTANGLE",
+                "name": "Rule",
+                "absoluteBoundingBox": {
+                  "x": 36,
+                  "y": 73,
+                  "width": 468,
+                  "height": 1
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0.788235294117647,
+                      "g": 0.807843137254902,
+                      "b": 0.7490196078431373,
+                      "a": 1
+                    }
+                  }
+                ],
+                "boundVariables": {
+                  "size": {
+                    "x": {
+                      "type": "VARIABLE_ALIAS",
+                      "id": "VariableID:1:4"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "1:4",
+                "type": "TEXT",
+                "name": "The garden at dusk",
+                "absoluteBoundingBox": {
+                  "x": 35,
+                  "y": 103,
+                  "width": 466,
+                  "height": 64.5
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0.12941176470588237,
+                      "g": 0.22745098039215686,
+                      "b": 0.19215686274509805,
+                      "a": 1
+                    }
+                  }
+                ],
+                "characters": "The garden at dusk",
+                "style": {
+                  "fontFamily": "Inter",
+                  "fontWeight": 650,
+                  "fontSize": 43,
+                  "lineHeightPx": 51.6
+                }
+              },
+              {
+                "id": "1:5",
+                "type": "TEXT",
+                "name": "A seasonal journal of light, color and quiet places.",
+                "absoluteBoundingBox": {
+                  "x": 37,
+                  "y": 169,
+                  "width": 470,
+                  "height": 25.5
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0.3215686274509804,
+                      "g": 0.403921568627451,
+                      "b": 0.32941176470588235,
+                      "a": 1
+                    }
+                  }
+                ],
+                "characters": "A seasonal journal of light, color and quiet places.",
+                "style": {
+                  "fontFamily": "Inter",
+                  "fontWeight": 500,
+                  "fontSize": 17,
+                  "lineHeightPx": 20.4
+                }
+              },
+              {
+                "id": "1:6",
+                "type": "FRAME",
+                "name": "Read",
+                "absoluteBoundingBox": {
+                  "x": 36,
+                  "y": 247,
+                  "width": 168,
+                  "height": 52
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0.13725490196078433,
+                      "g": 0.2784313725490196,
+                      "b": 0.19607843137254902,
+                      "a": 1
+                    }
+                  }
+                ],
+                "cornerRadius": 26,
+                "children": [
+                  {
+                    "id": "1:7",
+                    "type": "TEXT",
+                    "name": "Read journal",
+                    "absoluteBoundingBox": {
+                      "x": 65,
+                      "y": 263,
+                      "width": 120,
+                      "height": 24.0
+                    },
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": {
+                          "r": 1.0,
+                          "g": 1.0,
+                          "b": 1.0,
+                          "a": 1
+                        }
+                      }
+                    ],
+                    "characters": "Read journal",
+                    "style": {
+                      "fontFamily": "Inter",
+                      "fontWeight": 600,
+                      "fontSize": 16,
+                      "lineHeightPx": 19.2
+                    }
+                  }
+                ],
+                "interactions": [
+                  {
+                    "trigger": {
+                      "type": "ON_CLICK"
+                    },
+                    "actions": [
+                      {
+                        "type": "NODE",
+                        "destinationId": "1:8",
+                        "navigation": "NAVIGATE"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "1:9",
+                "type": "TEXT",
+                "name": "04  /  12",
+                "absoluteBoundingBox": {
+                  "x": 436,
+                  "y": 263,
+                  "width": 90,
+                  "height": 22.5
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0.3215686274509804,
+                      "g": 0.403921568627451,
+                      "b": 0.32941176470588235,
+                      "a": 1
+                    }
+                  }
+                ],
+                "characters": "04  /  12",
+                "style": {
+                  "fontFamily": "Inter",
+                  "fontWeight": 500,
+                  "fontSize": 15,
+                  "lineHeightPx": 18.0
+                }
+              }
+            ]
+          },
+          {
+            "id": "1:8",
+            "type": "FRAME",
+            "name": "Article",
+            "absoluteBoundingBox": {
+              "x": 600,
+              "y": 0,
+              "width": 540,
+              "height": 340
+            },
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0.13725490196078433,
+                  "g": 0.2784313725490196,
+                  "b": 0.19607843137254902,
+                  "a": 1
+                }
+              }
+            ],
+            "children": [
+              {
+                "id": "1:10",
+                "type": "TEXT",
+                "name": "After sundown",
+                "absoluteBoundingBox": {
+                  "x": 635,
+                  "y": 105,
+                  "width": 470,
+                  "height": 63.0
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 1.0,
+                      "g": 1.0,
+                      "b": 1.0,
+                      "a": 1
+                    }
+                  }
+                ],
+                "characters": "After sundown",
+                "style": {
+                  "fontFamily": "Inter",
+                  "fontWeight": 500,
+                  "fontSize": 42,
+                  "lineHeightPx": 50.4
+                }
+              },
+              {
+                "id": "1:11",
+                "type": "TEXT",
+                "name": "12 min read",
+                "absoluteBoundingBox": {
+                  "x": 635,
+                  "y": 190,
+                  "width": 320,
+                  "height": 27.0
+                },
+                "fills": [
+                  {
+                    "type": "SOLID",
+                    "color": {
+                      "r": 0.796078431372549,
+                      "g": 0.8509803921568627,
+                      "b": 0.7333333333333333,
+                      "a": 1
+                    }
+                  }
+                ],
+                "characters": "12 min read",
+                "style": {
+                  "fontFamily": "Inter",
+                  "fontWeight": 500,
+                  "fontSize": 18,
+                  "lineHeightPx": 21.599999999999998
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "0:2",
+        "type": "CANVAS",
+        "name": "Swatches",
+        "children": [
+          {
+            "id": "1:12",
+            "type": "RECTANGLE",
+            "name": "Forest",
+            "absoluteBoundingBox": {
+              "x": 0,
+              "y": 0,
+              "width": 140,
+              "height": 140
+            },
+            "fills": [
+              {
+                "type": "SOLID",
+                "color": {
+                  "r": 0.13725490196078433,
+                  "g": 0.2784313725490196,
+                  "b": 0.19607843137254902,
+                  "a": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
