@@ -13,6 +13,8 @@ from zipfile import ZipFile
 REPO = "nono911/figcraft"
 ARCHIVE = "FigCraft-Studio-macos-arm64.zip"
 CHECKSUM = ARCHIVE + ".sha256"
+DMG = "FigCraft-Studio-macos-arm64.dmg"
+FILES = (ARCHIVE, DMG)
 TAG = re.compile(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-beta\.(?:0|[1-9][0-9]*))?")
 
 
@@ -48,8 +50,8 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def checksum(sha):
-    return f"{sha}  {ARCHIVE}\n".encode()
+def checksum(sha, name):
+    return f"{sha}  {name}\n".encode()
 
 
 def verify_zip(path, tag, commit):
@@ -69,43 +71,78 @@ def verify_asset(path, asset):
     return sha
 
 
+def verify_dmg(path):
+    # The macOS job already mounted the image and compared its bundle with the ZIP.
+    # On Linux, reject a different file type before uploading any asset.
+    require(path.stat().st_size >= 512, "Truncated disk image")
+    with path.open("rb") as stream:
+        stream.seek(-512, os.SEEK_END)
+        require(stream.read(4) == b"koly", "Invalid UDIF disk image")
+
+
 def reconcile(entry, tag, commit, staged, temp):
-    """Return only absent files. An already shipped ZIP wins over a fresh re-sign."""
+    """Keep published assets and derive missing checksums from the shipped bytes."""
     require(entry["tag_name"] == tag and not entry["draft"], "Unexpected release or unpublished draft")
     require(entry["prerelease"] == ("-beta." in tag), "Wrong release channel")
     assets = {a["name"]: a for a in entry["assets"]}
-    missing = []
-    if ARCHIVE in assets:
-        current = temp / ARCHIVE
-        gh("release", "download", tag, "--pattern", ARCHIVE, "--dir", str(temp))
-        sha = verify_asset(current, assets[ARCHIVE])
-        verify_zip(current, tag, commit)
-    else:
-        missing.append(staged / ARCHIVE)
-        sha = digest(staged / ARCHIVE)
-    if CHECKSUM in assets:
-        gh("release", "download", tag, "--pattern", CHECKSUM, "--dir", str(temp))
-        verify_asset(temp / CHECKSUM, assets[CHECKSUM])
-        require((temp / CHECKSUM).read_bytes() == checksum(sha), "Existing checksum conflicts with ZIP")
-    else:
-        # A rebuild can have different bytes. Signpost the actual published ZIP.
-        (temp / CHECKSUM).write_bytes(checksum(sha))
-        missing.append(temp / CHECKSUM)
-    return missing, sha
+    missing, hashes = [], {}
+
+    def download(name):
+        gh("release", "download", tag, "--pattern", name, "--dir", str(temp))
+        return verify_asset(temp / name, assets[name])
+
+    for name in FILES:
+        if name in assets:
+            hashes[name] = download(name)
+            if name == ARCHIVE:
+                verify_zip(temp / name, tag, commit)
+            else:
+                verify_dmg(temp / name)
+        else:
+            require((staged / name).is_file(), f"Rebuild the tag to supply {name}")
+            hashes[name] = digest(staged / name)
+            missing.append(staged / name)
+        sidecar = name + ".sha256"
+        data = checksum(hashes[name], name)
+        if sidecar in assets:
+            download(sidecar)
+            require((temp / sidecar).read_bytes() == data, f"Existing checksum conflicts with {name}")
+        else:
+            (temp / sidecar).write_bytes(data)
+            missing.append(temp / sidecar)
+    if DMG not in assets and ARCHIVE in assets:
+        require(hashes[ARCHIVE] == digest(staged / ARCHIVE), "Package the DMG from the published ZIP")
+    if ARCHIVE not in assets and CHECKSUM not in assets and DMG in assets:
+        image = staged / DMG
+        require(image.is_file() and hashes[DMG] == digest(image), "Cannot pair a rebuilt ZIP with an unrelated DMG")
+    return missing, hashes
 
 
 def publish(staged, tag, commit):
     require(TAG.fullmatch(tag) and re.fullmatch("[a-f0-9]{40}", commit), "Invalid tag or source commit")
     require(api(f"commits/refs/tags/{tag}")["sha"] == commit, "The remote tag moved during the build")
     verify_zip(staged / ARCHIVE, tag, commit)
-    built = digest(staged / ARCHIVE)
-    require((staged / CHECKSUM).read_bytes() == checksum(built), "Build artifact checksum mismatch")
     entry = release(tag)
+    built = {}
+    files = []
+    for name in FILES:
+        asset, sidecar = staged / name, staged / (name + ".sha256")
+        if name == DMG and entry and not asset.exists() and not sidecar.exists():
+            # A legacy ZIP-only artifact may recheck an already published installer.
+            continue
+        require(asset.is_file() and sidecar.is_file(), f"Missing build artifact or checksum for {name}")
+        if name == DMG:
+            verify_dmg(asset)
+        built[name] = digest(asset)
+        require(sidecar.read_bytes() == checksum(built[name], name), f"Invalid checksum for {name}")
+        files.extend([str(asset), str(sidecar)])
     if entry is None:
         flags = ["--prerelease"] if "-beta." in tag else []
-        gh("release", "create", tag, str(staged / ARCHIVE), str(staged / CHECKSUM),
+        gh("release", "create", tag, *files,
            "--verify-tag", "--generate-notes", "--title", f"FigCraft Studio {tag}",
-           "--notes", "Apple Silicon macOS build, ad-hoc signed. Verify the supplied SHA-256 checksum before installing.", *flags)
+           "--notes", "Open the DMG and drag FigCraft Studio to Applications on an Apple Silicon Mac. "
+           "The ZIP supports automatic updates. The app is ad-hoc signed without Apple notarization. "
+           "Verify the supplied SHA-256 checksums before installing.", *flags)
         outcome = "Created release"
         expected = built
     else:

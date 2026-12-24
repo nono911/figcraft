@@ -72,6 +72,10 @@ class Publisher(unittest.TestCase):
             }))
         (self.stage / p.CHECKSUM).write_text(f"{p.digest(path)}  {p.ARCHIVE}\n")
 
+        dmg = self.stage / p.DMG
+        dmg.write_bytes(marker.encode() + b"koly" + bytes(508))
+        (self.stage / (p.DMG + ".sha256")).write_bytes(p.checksum(p.digest(dmg), p.DMG))
+
     def command(self, *args):
         import json
         if args[0] == "api":
@@ -111,7 +115,7 @@ class Publisher(unittest.TestCase):
         self.make_bundle("rebuilt")
         self.assertIn("No changes", self.run_publish())
         self.assertEqual(self.assets, old)
-        self.assertEqual(self.writes, [p.ARCHIVE, p.CHECKSUM])
+        self.assertEqual(self.writes, [p.ARCHIVE, p.CHECKSUM, p.DMG, p.DMG + ".sha256"])
 
     def test_repair_checksum_uses_existing_zip(self):
         self.run_publish()
@@ -119,20 +123,20 @@ class Publisher(unittest.TestCase):
         self.make_bundle("rebuilt")
         self.run_publish()
         self.assertEqual(self.assets[p.CHECKSUM], expected)
-        self.assertEqual(self.writes[2:], [p.CHECKSUM])
+        self.assertEqual(self.writes[4:], [p.CHECKSUM])
 
     def test_repair_missing_zip(self):
         self.run_publish()
         self.assets.pop(p.ARCHIVE)
         self.run_publish()
-        self.assertEqual(self.writes[2:], [p.ARCHIVE])
+        self.assertEqual(self.writes[4:], [p.ARCHIVE])
 
     def test_reject_conflicting_checksum(self):
         self.run_publish()
         self.assets[p.CHECKSUM] = b"wrong"
         with self.assertRaises(ValueError):
             self.run_publish()
-        self.assertEqual(len(self.writes), 2)
+        self.assertEqual(len(self.writes), 4)
 
     def test_reject_moved_tag_or_wrong_version(self):
         with self.assertRaises(ValueError):
@@ -141,6 +145,74 @@ class Publisher(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_publish()
         self.assertFalse(self.writes)
+
+    def test_add_installer_to_original_zip_release(self):
+        self.run_publish()
+        self.assets.pop(p.DMG)
+        self.assets.pop(p.DMG + ".sha256")
+        self.run_publish()
+        self.assertEqual(self.writes[4:], [p.DMG, p.DMG + ".sha256"])
+
+    def test_prevent_mixing_rebuild_with_published_zip(self):
+        self.run_publish()
+        self.assets.pop(p.DMG)
+        self.assets.pop(p.DMG + ".sha256")
+        self.make_bundle("rebuilt")
+        with self.assertRaisesRegex(ValueError, "published ZIP"):
+            self.run_publish()
+        self.assertEqual(len(self.writes), 4)
+
+    def test_reject_unrelated_zip_when_only_installer_survives(self):
+        self.run_publish()
+        self.assets.pop(p.ARCHIVE)
+        self.assets.pop(p.CHECKSUM)
+        self.make_bundle("rebuilt")
+        with self.assertRaisesRegex(ValueError, "unrelated DMG"):
+            self.run_publish()
+        self.assertEqual(len(self.writes), 4)
+
+    def test_repair_missing_installer(self):
+        self.run_publish()
+        previous = self.assets.pop(p.DMG)
+        self.run_publish()
+        self.assertEqual(self.assets[p.DMG], previous)
+        self.assertEqual(self.writes[4:], [p.DMG])
+
+    def test_restore_original_dmg_checksum(self):
+        self.run_publish()
+        expected = self.assets.pop(p.DMG + ".sha256")
+        self.make_bundle("rebuilt")
+        self.run_publish()
+        self.assertEqual(self.assets[p.DMG + ".sha256"], expected)
+        self.assertEqual(self.writes[4:], [p.DMG + ".sha256"])
+
+    def test_refuse_conflicting_installer_checksum(self):
+        self.run_publish()
+        self.assets[p.DMG + ".sha256"] = b"wrong"
+        with self.assertRaises(ValueError):
+            self.run_publish()
+        self.assertEqual(len(self.writes), 4)
+
+    def test_refuse_wrong_image_or_missing_pair_before_create(self):
+        image = self.stage / p.DMG
+        image.write_bytes(bytes(512))
+        (self.stage / (p.DMG + ".sha256")).write_bytes(p.checksum(p.digest(image), p.DMG))
+        with self.assertRaisesRegex(ValueError, "UDIF"):
+            self.run_publish()
+        image.unlink()
+        with self.assertRaises(ValueError):
+            self.run_publish()
+        self.assertFalse(self.writes)
+
+    def test_legacy_retry_checks_existing_installer(self):
+        self.run_publish()
+        (self.stage / p.DMG).unlink()
+        (self.stage / (p.DMG + ".sha256")).unlink()
+        self.assertIn("No changes", self.run_publish())
+        self.assets.pop(p.DMG)
+        with self.assertRaises(ValueError):
+            self.run_publish()
+        self.assertEqual(len(self.writes), 4)
 
     def test_beta_stays_prerelease(self):
         self.tag += "-beta.1"
