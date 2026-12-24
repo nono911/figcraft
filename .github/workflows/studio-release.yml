@@ -121,11 +121,32 @@ jobs:
         run: |
           bin=target/aarch64-apple-darwin/release
           bash packaging/studio/package-macos.sh "$bin/figcraft" "$bin/figcraft-cli" "$bin/examples/resume_studio" "$RUNNER_TEMP/studio-dist" "$bin/studio-update"
+      # On manual replay the source tag may predate the installer tooling.
+      - name: Check out installer tooling from the workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: packaging/studio
+          path: .studio-installer
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Create, mount and verify the drag-to-Applications DMG
+        run: |
+          set -euo pipefail
+          tools=.studio-installer/packaging/studio
+          python3 -m venv "$RUNNER_TEMP/dmg-env"
+          py="$RUNNER_TEMP/dmg-env/bin/python"
+          "$py" -m pip install --only-binary=:all: --require-hashes -r "$tools/dmg-requirements.txt"
+          "$py" "$tools/package-dmg.py" "$RUNNER_TEMP/studio-dist"
       - name: Stage release assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.version.outputs.artifact }}
           path: |
+            ${{ runner.temp }}/studio-dist/FigCraft-Studio-macos-arm64.dmg
+            ${{ runner.temp }}/studio-dist/FigCraft-Studio-macos-arm64.dmg.sha256
             ${{ runner.temp }}/studio-dist/FigCraft-Studio-macos-arm64.zip
             ${{ runner.temp }}/studio-dist/FigCraft-Studio-macos-arm64.zip.sha256
           if-no-files-found: error
