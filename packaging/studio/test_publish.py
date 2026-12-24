@@ -9,6 +9,42 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 import publish as p
+import retry_build
+
+
+class Retry(unittest.TestCase):
+    def setUp(self):
+        self.run = dict(event="push", status="completed", repository=dict(full_name=p.REPO),
+                        head_repository=dict(full_name=p.REPO), path=".github/workflows/studio-release.yml",
+                        head_branch="v0.28.0", head_sha="a" * 40)
+        self.job = dict(name="build", conclusion="success", run_attempt=1, head_sha="a" * 40)
+        self.asset = dict(name="studio-macos-arm64", expired=False)
+
+    def select(self):
+        with patch.object(retry_build, "api", side_effect=[
+                {"sha": "a" * 40}, self.run, {"jobs": [self.job]}, {"artifacts": [self.asset]}]):
+            return retry_build.select("v0.28.0", "123")
+
+    def test_accept_original_or_numbered_artifact(self):
+        self.assertEqual(self.select(), ("a" * 40, "studio-macos-arm64"))
+        self.job["run_attempt"] = 2
+        self.asset["name"] += "-2"
+        self.assertEqual(self.select(), ("a" * 40, "studio-macos-arm64-2"))
+
+    def test_reject_untrusted_or_mismatched_source(self):
+        for field, value in [("event", "pull_request"), ("head_sha", "b" * 40),
+                             ("head_branch", "main"), ("path", "other.yml"),
+                             ("head_repository", dict(full_name="another/fork"))]:
+            with self.subTest(field=field), patch.dict(self.run, {field: value}), self.assertRaises(ValueError):
+                self.select()
+
+    def test_reject_failed_expired_or_stale_build(self):
+        with patch.dict(self.job, conclusion="failure"), self.assertRaises(ValueError):
+            self.select()
+        with patch.dict(self.asset, expired=True), self.assertRaises(ValueError):
+            self.select()
+        with patch.dict(self.job, run_attempt=2), self.assertRaises(ValueError):
+            self.select()
 
 
 class Publisher(unittest.TestCase):

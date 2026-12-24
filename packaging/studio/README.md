@@ -79,7 +79,16 @@ Conflicts, drafts or changed tags require investigation before proceeding.
 ### Retrying a release
 
 If only Publish failed, use **Re-run failed jobs** on a run of this workflow
-while the original build artifact is available. To rebuild an existing tag
+while the original build artifact is available. For an older workflow that
+failed to publish, supply the original tag push run ID on main to run only
+Publish on Ubuntu. This requires a successful build at the current tag commit
+and an unexpired artifact from that build. The runner selection is ignored.
+
+```sh
+gh workflow run studio-release.yml --ref main -f tag=v0.28.0 -f build_run=51291062490
+```
+
+To rebuild an existing tag
 with the current workflow, use **Actions → FigCraft Studio release → Run workflow**
 on **main** and enter the exact tag, or run
 
