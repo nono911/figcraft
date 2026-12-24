@@ -52,16 +52,42 @@ generation. Downloads, settings and the last install result live under
 
 ## Publishing
 
-The only active workflow is `.github/workflows/studio-release.yml`. The fork must
-be public and have Actions enabled. Inherited definitions are preserved in
-`.github/upstream-workflows`. Publish only reviewed commits that contain the complete
-Studio source, including the preview runtime, agent modules and resume example.
-An ordinary branch push, PR or timer does not build Studio. Creating a new tag such
-as `v0.22.0` or `v0.22.1-beta.1` on a commit containing this workflow builds on the
-standard `macos-latest` runner. Moving or deleting an existing tag skips both jobs.
-The second job checks the digest and creates the public GitHub Release, marking beta
-tags as prereleases. The intermediate Actions artifact has one-day retention. The
-release ZIP, checksum and notes remain on the release. No personal token is required.
+The active workflow is `.github/workflows/studio-release.yml`. Only a newly created
+version tag such as `v0.28.0` or `v0.28.1-beta.1` triggers an automatic build.
+Ordinary branch pushes, pull requests, schedules and moved or deleted tags do
+not build Studio. The workflow is restricted to the public nono911/figcraft fork.
+
+Build runs on a standard Apple Silicon macOS runner. Cargo compiles all four
+executables in one invocation, retaining release optimization with 16 codegen
+units and no cross-crate LTO. Other release builds keep the workspace profile.
+Cargo timings and the signed ZIP with its SHA-256 file are retained for one day.
+Cargo dependencies and build outputs are cached by toolchain, Xcode, profile
+revision and dependency inputs. Bump the cache revision when changing the profile.
+Node caches npm downloads. Tag caches are isolated. A manual build on main
+seeds a default-branch cache that later version tags can restore.
+
+Publish runs on standard Ubuntu. It verifies the tag commit, bundle metadata and
+checksums. A new beta tag gets a prerelease. An existing release retains its ID,
+notes and assets. The publisher downloads and verifies the existing ZIP and
+checksum against the GitHub digests. A new build may differ after signing.
+An intact published pair wins. Missing checksums are derived from the published
+ZIP. A missing ZIP is uploaded only if any existing checksum matches it.
+Conflicts, drafts or changed tags require investigation before proceeding.
+
+### Retrying a release
+
+If only Publish failed, use **Re-run failed jobs** on a run of this workflow
+while the original build artifact is available. To rebuild an existing tag
+with the current workflow, use **Actions → FigCraft Studio release → Run workflow**
+on **main** and enter the exact tag, or run
+
+```sh
+gh workflow run studio-release.yml --ref main -f tag=v0.28.0
+```
+
+This checks out the tagged source for Build and the workflow revision for Publish.
+Inspect the Build summary for cache reuse and Cargo time. Inspect the Publish
+summary for the published digest and any additions. No tag recreation is needed.
 
 GitHub over HTTPS and the digest from its release API are the distribution trust
 boundary. Ad-hoc macOS signing checks bundle integrity. It supplies no Developer ID
