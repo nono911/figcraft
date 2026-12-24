@@ -7,6 +7,19 @@ Studio uses the existing `local.figcraft.studio` bundle identity, the per-user
 `~/Library/Application Support/FigCraft Studio` profile and the existing
 `FIGCRAFT_CONFIG_DIR` override for both desktop and CLI.
 
+## Install from a disk image
+
+Download the [Apple Silicon DMG](https://github.com/nono911/figcraft/releases/latest/download/FigCraft-Studio-macos-arm64.dmg) and its [SHA-256 file](https://github.com/nono911/figcraft/releases/latest/download/FigCraft-Studio-macos-arm64.dmg.sha256) to the same folder. To check the download, run these commands in Terminal.
+
+```sh
+cd ~/Downloads
+shasum -a 256 -c FigCraft-Studio-macos-arm64.dmg.sha256
+```
+
+Continue only if the result is **OK**. Open the DMG, drag **FigCraft Studio** to **Applications**, wait for the copy to finish and eject the disk. Open the copy in Applications. You can also copy the app in Finder, open the Applications shortcut and paste it there.
+
+The app is ad-hoc signed without Apple notarization. If macOS cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/en-us/102445) only if you trust the source. Updates use the ZIP on the same release.
+
 ## First upgrade from Goal 14.1
 
 Goal 14.1 predates the Studio feed. Its built-in updater still looks for the upstream product.
@@ -62,7 +75,9 @@ capacity failure before checkout, a manual retry can select `macos-latest`
 instead. Both choices require an ARM64 runner. Cargo compiles all four
 executables in one invocation, retaining release optimization with 16 codegen
 units and no cross-crate LTO. Other release builds keep the workspace profile.
-Cargo timings and the signed ZIP with its SHA-256 file are retained for one day.
+The macOS job builds the Finder disk image from the ZIP, verifies its checksum,
+mounts it read-only and compares the signed app with the original. The job
+retains Cargo timings, both packages and their SHA-256 files for one day.
 Cargo dependencies and build outputs are cached by toolchain, Xcode, profile
 revision and dependency inputs. Bump the cache revision when changing the profile.
 Node caches npm downloads. Tag caches are isolated. A manual build on main
@@ -70,10 +85,12 @@ seeds a default-branch cache that later version tags can restore.
 
 Publish runs on standard Ubuntu. It verifies the tag commit, bundle metadata and
 checksums. A new beta tag gets a prerelease. An existing release retains its ID,
-notes and assets. The publisher downloads and verifies the existing ZIP and
-checksum against the GitHub digests. A new build may differ after signing.
+notes and assets. The publisher checks both packages and their
+checksums against the GitHub digests. A new build may differ after signing.
 An intact published pair wins. Missing checksums are derived from the published
-ZIP. A missing ZIP is uploaded only if any existing checksum matches it.
+package. A missing package must match any existing checksum. To add a DMG
+to a ZIP-only release, package the original published ZIP. A different rebuild
+cannot supply the missing installer.
 Conflicts, drafts or changed tags require investigation before proceeding.
 
 ### Retrying a release
@@ -104,6 +121,19 @@ GitHub over HTTPS and the digest from its release API are the distribution trust
 boundary. Ad-hoc macOS signing checks bundle integrity. It supplies no Developer ID
 publisher identity or Apple notarization. Gatekeeper can block a first installation
 downloaded outside the app. Keep write access to tags, workflows and releases restricted.
+
+## Build the installer locally
+
+Use a Mac with Xcode command line tools and Python 3.13. Place the release ZIP and its checksum in an empty directory. Run these commands from the repository root, replacing the final directory with that directory.
+
+```sh
+env_dir="$(mktemp -d)"
+python3.13 -m venv "$env_dir"
+"$env_dir/bin/python" -m pip install --only-binary=:all: --require-hashes -r packaging/studio/dmg-requirements.txt
+"$env_dir/bin/python" packaging/studio/package-dmg.py /path/to/release-directory
+```
+
+The script produces `FigCraft-Studio-macos-arm64.dmg` and its `.sha256` file alongside the ZIP. No Finder session is required.
 
 ## Local verification
 

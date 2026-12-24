@@ -1,7 +1,27 @@
-# FigCraft Studio
+<p align="center">
+  <img src="assets/app-icon/figcraft-256.png" alt="" width="88">
+</p>
+<h1 align="center">FigCraft Studio</h1>
+<p align="center">Design interfaces, test interactions and edit linked code on one canvas.</p>
+<p align="center">
+  <a href="https://github.com/nono911/figcraft/releases/latest/download/FigCraft-Studio-macos-arm64.dmg"><img src="docs/images/download-studio.svg" width="310" alt="Download FigCraft Studio for macOS (Apple Silicon, DMG)"></a>
+</p>
+<p align="center">
+  <a href="https://github.com/nono911/figcraft/releases/latest">Release notes</a> ·
+  <a href="https://github.com/nono911/figcraft/releases/latest/download/FigCraft-Studio-macos-arm64.dmg.sha256">SHA-256</a> ·
+  <a href="https://github.com/nono911/figcraft/releases/latest/download/FigCraft-Studio-macos-arm64.zip">ZIP</a> ·
+  <a href="packaging/studio/README.md">Setup and updates</a>
+</p>
 
-Design an interface, try its interactions and edit the linked code from one canvas.
-This fork adds Studio tools for **macOS on Apple Silicon** to [FigCraft](https://github.com/storytold/figcraft).
+![Editing the Field Notes headline on the canvas with the Layers and Design panels open](docs/images/shot-studio-edit.png)
+
+## Install on a Mac with Apple Silicon
+
+1. [Download the DMG](https://github.com/nono911/figcraft/releases/latest/download/FigCraft-Studio-macos-arm64.dmg) and [verify its checksum](packaging/studio/README.md#install-from-a-disk-image).
+2. Open the disk image and drag **FigCraft Studio** onto **Applications**.
+3. Eject the disk image, then launch **FigCraft Studio** from Applications. For updates, choose **? → Check for updates…**.
+
+This build is ad-hoc signed and has no Apple notarization. macOS may ask you to confirm the first launch. See [Apple’s guide to opening apps safely](https://support.apple.com/en-us/102445).
 
 ## What's new in Studio
 
@@ -21,6 +41,14 @@ This fork adds Studio tools for **macOS on Apple Silicon** to [FigCraft](https:/
 ![Import summary for the two-page Field Notes example](docs/images/shot-studio-import.png)
 
 [Local resources, automation and migration limits](docs/design-copy.md)
+
+### Try the Field Notes prototype
+
+On the **Journal** page, double-click the headline in **Reading list** and type “In the evening garden”. Start the prototype from that frame and click **Read journal** to open **After sundown**.
+
+| Reading list with the edited title | Article after clicking Read journal |
+| --- | --- |
+| ![The edited headline and Read journal button in presentation mode](docs/images/shot-studio-journal.png) | ![The link opens the green After sundown article](docs/images/shot-studio-article.png) |
 
 ### Edit directly on the canvas
 
