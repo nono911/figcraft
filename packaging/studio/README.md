@@ -57,7 +57,9 @@ version tag such as `v0.28.0` or `v0.28.1-beta.1` triggers an automatic build.
 Ordinary branch pushes, pull requests, schedules and moved or deleted tags do
 not build Studio. The workflow is restricted to the public nono911/figcraft fork.
 
-Build runs on a standard Apple Silicon macOS runner. Cargo compiles all four
+Build runs on the standard Apple Silicon `macos-15` image. For a hosted
+capacity failure before checkout, a manual retry can select `macos-latest`
+instead. Both choices require an ARM64 runner. Cargo compiles all four
 executables in one invocation, retaining release optimization with 16 codegen
 units and no cross-crate LTO. Other release builds keep the workspace profile.
 Cargo timings and the signed ZIP with its SHA-256 file are retained for one day.
