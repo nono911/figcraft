@@ -32,6 +32,19 @@ struct Page {
     shown: Option<Arc<Document>>,
 }
 
+impl Page {
+    fn has_image(&self, file: &str) -> bool {
+        self.targets.iter().any(|(id, name, _)| {
+            name == file
+                && self
+                    .base
+                    .node(*id)
+                    .and_then(|node| node.fills.first())
+                    .is_some_and(|paint| matches!(&paint.kind, PaintKind::Image(image) if self.base.images.contains_key(&image.image)))
+        })
+    }
+}
+
 pub(super) struct Overview {
     pub(super) detail: super::sharp::Renderer,
     source: String,
@@ -246,6 +259,19 @@ impl Overview {
         Ok(())
     }
 
+    // Null lets the worker use the save time as a baseline. Only trust it for
+    // frames with an actual embedded cover. An empty key forces a cache miss
+    // for newly imported or reopened frames and after eviction.
+    fn cover_revision(&self, name: &str) -> Option<&str> {
+        if let Some(cover) = self.covers.get(name) {
+            Some(&cover.key)
+        } else if self.page.as_ref().is_some_and(|page| page.has_image(name)) {
+            self.baseline.get(name).map(String::as_str)
+        } else {
+            Some("")
+        }
+    }
+
     fn tick(&mut self, ds: &DocState, ctx: &Context) -> Result<(), String> {
         self.bind(ds);
         self.prioritize(ds);
@@ -277,11 +303,10 @@ impl Overview {
                 self.pending.clone_from(&self.visible);
             }
             self.sent_names = self.pending.iter().take(BATCH).cloned().collect();
-            let known: HashMap<_, _> =
-                self.sent_names.iter().map(|name| (name, self.covers.get(name).map(|c| &c.key).or_else(|| self.baseline.get(name)))).collect();
             if self.worker.is_none() {
                 self.worker = Some(Worker::start(ctx)?);
             }
+            let known: HashMap<_, _> = self.sent_names.iter().map(|name| (name, self.cover_revision(name))).collect();
             let req = json!({"op":"coverSync","root":self.folder,"sourceId":self.source,"saved":self.saved,"known":known});
             if let Some(worker) = &self.worker {
                 worker.requests.try_send(req).map_err(|e| e.to_string())?;
@@ -352,6 +377,25 @@ pub(crate) fn canvas(app: &FigApp, ds: &DocState) -> Option<Arc<Document>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_frame_without_image_bytes_still_requests_its_first_cover() {
+        let mut doc = Document::without_pages("Imported");
+        let page = doc.add_page("Imported boards");
+        let frame = doc.create(page, figcraft_doc::NodeKind::Frame, "Card", 0., 0., 100., 80.).unwrap();
+        let node = doc.get_mut(frame).unwrap();
+        node.plugin_data.insert("figcraft.codePreview".into(), json!({"file":"card.html","sourceId":"local"}).to_string());
+        let mut watch = Overview::new("local".into(), PathBuf::new());
+        watch.bind(&DocState::new(doc.clone(), None));
+        assert_eq!(watch.page.as_ref().unwrap().targets.len(), 1);
+        assert_eq!(watch.cover_revision("card.html"), Some(""));
+        doc.get_mut(frame).unwrap().fills = vec![Paint::image("cover", ImageScaleMode::Fill)];
+        watch.bind(&DocState::new(doc.clone(), None));
+        assert_eq!(watch.cover_revision("card.html"), Some(""));
+        doc.images.insert("cover".into(), ImageData::new(Arc::new(vec![1]), 1, 1));
+        watch.bind(&DocState::new(doc, None));
+        assert_eq!(watch.cover_revision("card.html"), None);
+    }
 
     #[test]
     fn completed_old_view_batch_preserves_newly_visible_work() {

@@ -48,6 +48,31 @@ class UnifiedProjectTest(unittest.TestCase):
                 self.assertTrue(registry.expand(fragment).instances)
                 self.assertEqual(registry.expand(fragment).text, page_fragment(original / page)[0])
 
+    def test_semantic_tags_and_literal_ampersands_round_trip_through_shared_jsx(self):
+        from react_source import JsxDocument, parse_page
+
+        body = ('<section><u><u style="width:32%"></u></u><output>32%</output>'
+                '<mark>Q&A &amp; &#65; ไทย</mark><time datetime="12:30">12:30</time><hr>'
+                + '<p>Repeated text</p>' * 12 + '</section>')
+        html = '<x-dc><helmet></helmet>' + body + '</x-dc>'
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'source'
+            root = Path(directory) / 'project'
+            source.mkdir()
+            for name in ('A.dc.html', 'B.dc.html'):
+                (source / name).write_text(html, encoding='utf-8')
+            convert(source, root, [])
+            registry = SharedComponents((root / COMPONENT_FILE).read_text())
+            self.assertTrue(registry.definitions)
+            _, page = parse_page((root / 'src/pages/A.tsx').read_text(), registry)
+            markup = JsxDocument(registry.expand(page.text).text).markup()
+            for tag in ('u', 'output', 'mark', 'time', 'hr'):
+                self.assertIn(f'<{tag} ', markup)
+            self.assertIn('Q&amp;A &amp; A ไทย', markup)
+            self.assertIn('datetime="12:30"', markup)
+            self.assertNotIn('</hr>', markup)
+            self.assertEqual((root / 'A.dc.html').read_text(), html)
+
     def test_protected_subtrees_remain_inline(self):
         large = '<Div>' + '<P>Repeated content</P>' * 18 + '</Div>'
         binding = large.replace('<Div>', '<Div id="unique">')

@@ -85,6 +85,10 @@ The optional local menu fixture accepts PREVIEW_TEST_DRAG=1 to drive additional 
 
 ## Linked React projects on macOS
 
+The macOS ZIP importer accepts stored and compressed archives up to 64 MiB on disk and 96 MiB expanded. Limits of 1,024 entries, 4 MiB per file and 1 MiB for canvas.json apply. Excluded files count toward the budget. Keep the export structure intact, with canvas.json at the root, HTML artboards and local runtime resources.
+
+The editable importer preserves native HTML semantics for underlines, output values, highlights, times and horizontal rules (`<u>`, `<output>`, `<mark>`, `<time>`, `<hr>`). When an imported frame has no saved image, Studio renders its cover on demand as it comes into view. This also applies when reopening a project and after cache eviction. Cover updates do not create edits.
+
 Use **File → Import ZIP as editable React…** to create an HTML source copy and a new React project beside a trusted local export. The usual archive limits and extraction rules apply first. The converter reads only that copy, emits a TSX page per board, and copies the original shell, scripts and assets. **File → Open React project…** reconnects the project folder containing Project.figcraft, the hidden id and permission manifests, the React manifest and src. Double-click a layer directly on its frame, or select a frame and choose **Select layers**.
 
 The interactive preview uses the original local document runtime. The TypeScript build traverses the React elements from each page to supply the template inside the shell, preserving event and data bindings. The native renderer independently projects supported literal JSX and shared Button defaults without executing imported Node modules, package scripts or project-specified transpilers. It accepts the generated project convention and does not load arbitrary application repositories. Explicitly running npm commands outside the editor is a separate trust decision.

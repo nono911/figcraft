@@ -14,9 +14,9 @@ from visual_source import SourceParser, VOID, bound, splice
 COMPONENT_FILE = "src/components/shared.tsx"
 PRIMITIVES = frozenset("""Page ScIf ScFor TextInput Button A Article Aside B Br Caption
 Circle Code Col Colgroup Dd Defs Details Div Dl Dt Ellipse Em Fieldset Footer Form
-G H1 H2 H3 H4 Header I Img Label Legend Li Line LinearGradient Link Main Mask Nav
-Ol Option P Path Pattern Polygon Polyline Rect Section Select Small Span Stop
-Strong Summary Svg Table Tbody Td Text Textarea Tfoot Th Thead Tr Ul Style""".split())
+G H1 H2 H3 H4 Header Hr I Img Label Legend Li Line LinearGradient Link Main Mark Mask Nav
+Ol Option Output P Path Pattern Polygon Polyline Rect Section Select Small Span Stop
+Strong Summary Svg Table Tbody Td Text Textarea Tfoot Th Thead Time Tr U Ul Style""".split())
 TAGS = {name: name.lower() for name in PRIMITIVES}
 TAGS.update(Page="x-dc", ScIf="sc-if", ScFor="sc-for", TextInput="input")
 # Names already bound by the generated page and component modules.

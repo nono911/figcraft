@@ -52,7 +52,9 @@ def jsx_escape(value: str) -> str:
 
 class CanvasParser(HTMLParser):
     def __init__(self) -> None:
-        super().__init__(convert_charrefs=False)
+        # Decode only references actually present in the HTML. Reconstructing
+        # named entities with a trailing semicolon changes literal text like Q&A.
+        super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self.stack: list[tuple[str, str]] = []
         self.components: set[str] = {"Page"}
@@ -107,12 +109,6 @@ class CanvasParser(HTMLParser):
         # drop. This second, source-only newline is discarded by JSX.
         if "\n" in data and not data.strip():
             self.parts.append("\n")
-
-    def handle_entityref(self, name: str) -> None:
-        self.parts.append(jsx_escape(html.unescape(f"&{name};")))
-
-    def handle_charref(self, name: str) -> None:
-        self.parts.append(jsx_escape(html.unescape(f"&#{name};")))
 
     def finish(self) -> str:
         self.close()

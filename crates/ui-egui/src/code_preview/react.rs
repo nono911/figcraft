@@ -31,9 +31,9 @@ pub(super) fn convert(app: &mut FigApp, path: &Path) -> Result<serde_json::Value
     if !script.is_file() {
         return Err(tr("The React converter is missing from this installation.").to_owned());
     }
-    let Some(mut result) = app.run_user("file.importCodePreview", json!({"path":path,"directory":source})) else {
-        return Err(tr("The ZIP could not be imported.").to_owned());
-    };
+    let mut result = app
+        .try_run_user("file.importCodePreview", json!({"path":path,"directory":source}))
+        .map_err(|error| format!("{} {error}", tr("The ZIP could not be imported.")))?;
     register(app, &result);
     let layout = json!({"frames":result["frames"],"pages":result["pages"],"artboards":result["artboards"]});
     figcraft_engine::file_access::write(source.join(".figcraft-import.json"), &serde_json::to_vec(&layout).map_err(|e| e.to_string())?)

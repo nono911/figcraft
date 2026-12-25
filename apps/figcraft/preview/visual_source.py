@@ -16,7 +16,7 @@ PROTECTED = set("head helmet script style title template iframe object embed nos
 NONVISUAL = PROTECTED | {"html", "body", "x-dc", "meta", "link", "base", "param", "source", "track"}
 FOREIGN = {"svg", "math"}
 FLOW_CONTAINERS = set("div section article main aside header footer nav body".split())
-FLOW_CHILDREN = set("div section article main aside header footer nav h1 h2 h3 h4 h5 h6 p span strong b i em small a img svg ul ol dl table hr br button".split())
+FLOW_CHILDREN = set("div section article main aside header footer nav h1 h2 h3 h4 h5 h6 p span strong b i em small u time mark output a img svg ul ol dl table hr br button".split())
 INTERACTIVE = {"a", "button", "input", "select", "textarea", "label", "summary", "details"}
 CSS_PROPERTIES = frozenset("""
     display position top right bottom left inset z-index width height min-width

@@ -24,8 +24,8 @@ const RESOURCE_FILES: [&str; 3] = ["_runtime/react.js", "_runtime/react-dom.js",
 
 // Bounds apply even to excluded entries. Every entry is streamed through a size bound and a CRC
 // check before any disk writes. The renderer shares the viewport limits below.
-const MAX_ARCHIVE_BYTES: u64 = 24 * 1024 * 1024;
-const MAX_TOTAL_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_TOTAL_BYTES: u64 = 96 * 1024 * 1024;
 const MAX_ENTRY_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_ENTRIES: usize = 1024;
 const MAX_COORDINATE: f64 = 1_000_000.0;
@@ -120,8 +120,11 @@ fn parse_archive(bytes: &[u8], pilot: bool) -> Result<PreviewArchive> {
         let limit = if name == MANIFEST { MAX_MANIFEST_BYTES } else { MAX_ENTRY_BYTES };
         let size = entry.size();
         total = total.saturating_add(size);
-        if size > limit || total > MAX_TOTAL_BYTES {
-            return Err(invalid("ZIP expanded size exceeds the code preview import limit"));
+        if size > limit {
+            return Err(invalid(format!("ZIP entry {name} exceeds the {} MiB per-file limit", limit / (1024 * 1024))));
+        }
+        if total > MAX_TOTAL_BYTES {
+            return Err(invalid(format!("Expanded ZIP exceeds the {} MiB project limit", MAX_TOTAL_BYTES / (1024 * 1024))));
         }
         let approved = name == MANIFEST || board_name(&name) || shared_resource(&name);
         let is_file = entry.is_file();
@@ -294,6 +297,37 @@ mod tests {
             {"file": "Other.html", "page":"page-b", "title":"Other", "x": 60.0, "y": 12.0, "w": 61.0, "h": 80.0},
             {"file": PILOT_FILES[1], "page":"page-a", "title":"Test desktop", "x": 85.0, "y": 39.0, "w": 90.0, "h": 70.0}
         ]})
+    }
+
+    #[test]
+    fn large_stored_export_imports_but_expanded_budget_still_applies() {
+        let temp = std::env::temp_dir().join(format!("figcraft-large-{}", NodeGuid::fresh()));
+        let temp = file_access::create_private_dir(&temp).unwrap();
+        let path = temp.join("stored.zip");
+        let block = vec![b' '; 3 * 1024 * 1024];
+        let names: Vec<_> = (0..10).map(|i| format!("assets/card-{i}.svg")).collect();
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let base = synthetic_zip(&[("Other.html", b"other")], synthetic_manifest());
+        writer.merge_archive(zip::ZipArchive::new(Cursor::new(base)).unwrap()).unwrap();
+        let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for name in &names {
+            writer.start_file(name.as_str(), stored).unwrap();
+            writer.write_all(&block).unwrap();
+        }
+        let bytes = writer.finish().unwrap().into_inner();
+        file_access::write(&path, &bytes).unwrap();
+        drop(bytes);
+        let mut session = Session::empty();
+        let imported = session.execute(CMD, &json!({"path":path,"directory":temp.join("source")})).unwrap();
+        assert_eq!(imported["artboards"], 3);
+        assert_eq!(file_access::metadata(temp.join("source").join(&names[9])).unwrap().len(), block.len() as u64);
+        file_access::remove_dir_all(&temp).unwrap();
+
+        // Skipped files are also charged, even when they compress to a tiny ZIP.
+        let names: Vec<_> = (0..=MAX_TOTAL_BYTES / block.len() as u64).map(|i| format!("{i}.bin")).collect();
+        let extra: Vec<_> = names.iter().map(|name| (name.as_str(), block.as_slice())).collect();
+        let bytes = synthetic_zip(&extra, synthetic_manifest());
+        assert!(matches!(parse_archive(&bytes, true), Err(e) if e.to_string().contains("Expanded ZIP")));
     }
 
     #[test]

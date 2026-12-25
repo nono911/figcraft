@@ -97,6 +97,11 @@ TAGS = {
     "caption",
     "tfoot",
     "colgroup",
+    "hr",
+    "mark",
+    "output",
+    "time",
+    "u",
 }
 TAG.update({t[0].upper() + t[1:]: t for t in TAGS})
 VARIANTS = {
