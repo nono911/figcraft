@@ -239,6 +239,24 @@ pub fn dev_mode_allows(id: &str) -> bool {
 /// Most items listed.
 const MAX_DEV_ITEMS: usize = 500;
 
+/// A copy has a new identity and no saved review, even when copied as part of a section or page.
+pub(crate) fn reset_copied_frames(doc: &mut Document, copies: impl IntoIterator<Item = (NodeId, NodeId)>) {
+    for (source, copy) in copies {
+        if doc.node(copy).is_some_and(|n| matches!(n.kind, NodeKind::Frame))
+            && let Some(n) = doc.node_mut(copy)
+        {
+            n.dev_status = DevStatus::None;
+            n.dev_changed = false;
+            n.dev_note.clear();
+            n.plugin_data.remove("figcraft.readySource");
+            if n.plugin_data.contains_key("figcraft.codePreview") {
+                // Fork its editable files on first edit, even if the source is no longer in the document.
+                n.plugin_data.insert("figcraft.designCopy".into(), source.0.to_string());
+            }
+        }
+    }
+}
+
 /// Whether `id` can carry a handoff status: a section, or a frame at the top of a page or section.
 pub fn has_status(doc: &Document, id: NodeId) -> bool {
     let section = |n: &Node| matches!(n.kind, NodeKind::Section { .. });

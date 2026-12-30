@@ -19,11 +19,38 @@ fn is_section(doc: &Document, id: NodeId) -> bool {
     doc.node(id).is_some_and(|n| matches!(n.kind, NodeKind::Section { .. }))
 }
 
-pub use figcraft_engine::devinspect::has_status;
+/// A code handoff saves files for one frame. Don't offer the generic bulk status
+/// command on frame selections, where it would mark them ready without those files.
+pub fn shows_status(doc: &Document, ids: &[NodeId]) -> bool {
+    !ids.is_empty()
+        && ids.iter().all(|&id| {
+            figcraft_engine::devinspect::has_status(doc, id) && (ids.len() == 1 || !doc.node(id).is_some_and(|n| matches!(n.kind, NodeKind::Frame)))
+        })
+}
+
+const FRAME_STATES: [&str; 2] = [tr_noop("Design"), tr_noop("Ready for Dev")];
+
+/// Older completed handoffs are still available to developers. Leave their stored status
+/// intact until the designer explicitly changes it.
+fn frame_state(doc: &Document, ids: &[NodeId]) -> Option<(NodeId, usize)> {
+    let [id] = ids else { return None };
+    let n = doc.node(*id)?;
+    matches!(n.kind, NodeKind::Frame).then_some((*id, usize::from(!n.dev_status.is_none())))
+}
+
+fn set_frame_state(app: &mut FigApp, id: NodeId, ready: bool) {
+    #[cfg(target_os = "macos")]
+    crate::code_preview::set_handoff(app, id, ready);
+    #[cfg(not(target_os = "macos"))]
+    app.set_props(&[id], json!({"devStatus": if ready { "readyForDev" } else { "none" }}));
+}
 
 /// The handoff status shown by either control ("Changed" when edited since marked ready,
 /// "Mixed" when the selection differs).
 fn status_label(doc: &Document, ids: &[NodeId]) -> String {
+    if let Some((_, state)) = frame_state(doc, ids) {
+        return tr(FRAME_STATES[state]).to_string();
+    }
     match common(doc, ids, |n| (n.dev_status, n.dev_changed)) {
         Some((DevStatus::ReadyForDev, true)) => tr("Changed"),
         Some((DevStatus::Completed, true)) => tr("Completed, changed"),
@@ -34,6 +61,15 @@ fn status_label(doc: &Document, ids: &[NodeId]) -> String {
 }
 
 fn status_menu(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], doc: &Document) {
+    if let Some((id, state)) = frame_state(doc, ids) {
+        for (index, label) in FRAME_STATES.into_iter().enumerate() {
+            if menu_check(ui, state == index, tr(label), "") {
+                set_frame_state(app, id, index == 1);
+                ui.close();
+            }
+        }
+        return;
+    }
     let current = common(doc, ids, |n| n.dev_status);
     for d in DevStatus::ALL {
         if menu_check(ui, current == Some(d), tr(d.label()), "") {
@@ -72,13 +108,31 @@ pub fn status_icon(app: &mut FigApp, ui: &mut Ui, doc: &Document, ids: &[NodeId]
 /// last-change note and Resize to fit; returns for an empty selection or one without a Dev
 /// status.
 pub fn section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
-    let sections = !sel.is_empty() && sel.iter().all(|i| is_section(doc, *i));
-    if sel.is_empty() || !sel.iter().all(|i| has_status(doc, *i)) {
+    if !shows_status(doc, sel) {
         return;
     }
+    if let Some((id, state)) = frame_state(doc, sel) {
+        widgets::sublabels(ui, tr("Handoff"), None);
+        row(ui, 32.0, |ui| {
+            if let Some(index) = widgets::segmented_text(ui, &FRAME_STATES.map(tr), state)
+                && (index != state || index == 1)
+            {
+                set_frame_state(app, id, index == 1);
+            }
+        });
+        if doc.node(id).is_some_and(|n| n.has_dev_change() || (state == 1 && n.plugin_data.contains_key("figcraft.codePreview"))) {
+            row(ui, 24.0, |ui| {
+                let t = crate::theme::Tokens::get(ui.ctx());
+                widgets::label(ui, tr("Select Ready for Dev to update"), t.text_secondary);
+            });
+        }
+        ui.add_space(4.0);
+        widgets::separator(ui);
+        return;
+    }
+    let sections = sel.iter().all(|i| is_section(doc, *i));
     let t = crate::theme::Tokens::get(ui.ctx());
     let ids = sel.to_vec();
-    let single_frame = sel.len() == 1 && sel.first().and_then(|id| doc.node(*id)).is_some_and(|n| matches!(n.kind, NodeKind::Frame));
     let col = widgets::col_width(ui.available_width());
     if sections {
         widgets::sublabels(ui, tr("Section color"), None);
@@ -108,10 +162,8 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
             }
         });
     }
-    if !single_frame {
-        widgets::sublabels(ui, tr("Status"), None);
-        row(ui, 32.0, |ui| status_dropdown(app, ui, doc, &ids, col * 2.0 + 8.0));
-    }
+    widgets::sublabels(ui, tr("Status"), None);
+    row(ui, 32.0, |ui| status_dropdown(app, ui, doc, &ids, col * 2.0 + 8.0));
     let changed = sel.iter().any(|i| doc.node(*i).is_some_and(|n| n.has_dev_change()));
     if changed {
         // Changed since marked: say why to resolve it (back to its plain status).
@@ -147,17 +199,14 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
             widgets::label(ui, &text, t.text_secondary);
         });
     }
-    // A single frame has the same action beside its type in the selection header.
-    if !single_frame {
-        row(ui, 32.0, |ui| {
-            let fit = ui
-                .add_sized(vec2(col * 2.0 + 8.0, widgets::FIELD_H), egui::Button::new(tr("Resize to fit")))
-                .on_hover_text(crate::shortcuts::tip(tr("Fit to contents"), "object.resizeToFit"));
-            if fit.clicked() {
-                app.run("object.resizeToFit", json!({"ids": ids}));
-            }
-        });
-    }
+    row(ui, 32.0, |ui| {
+        let fit = ui
+            .add_sized(vec2(col * 2.0 + 8.0, widgets::FIELD_H), egui::Button::new(tr("Resize to fit")))
+            .on_hover_text(crate::shortcuts::tip(tr("Fit to contents"), "object.resizeToFit"));
+        if fit.clicked() {
+            app.run("object.resizeToFit", json!({"ids": ids}));
+        }
+    });
     ui.add_space(4.0);
     widgets::separator(ui);
 }

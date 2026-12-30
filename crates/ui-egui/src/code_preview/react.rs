@@ -21,8 +21,9 @@ fn sibling(path: &Path, suffix: &str) -> Result<PathBuf, String> {
 
 pub(super) fn convert(app: &mut FigApp, path: &Path) -> Result<serde_json::Value, String> {
     use figcraft_engine::file_access::{Access, allow};
-    let source = sibling(path, "-source")?;
-    let project = sibling(path, "-react")?;
+    let dest = super::workspace::base(app)?.join(path.file_name().ok_or("Missing archive name")?);
+    let source = sibling(&dest, "-source")?;
+    let project = sibling(&dest, "-react")?;
     // The same import runs from the local picker and the launch-scoped test harness.
     allow(path, Access::Read).map_err(|e| e.to_string())?;
     allow(&source, Access::Write).map_err(|e| e.to_string())?;
@@ -64,17 +65,12 @@ pub(super) fn convert(app: &mut FigApp, path: &Path) -> Result<serde_json::Value
     if app.run_user("file.save", json!({"path":entry})).is_none() {
         return Err(tr("The source was converted, but the project document could not be saved.").to_owned());
     }
-    app.toast(format!(
-        "{} {}. {}",
-        tr("Created React project in"),
-        project.display(),
-        tr("Double-click any frame to edit its layers on the canvas.")
-    ));
+    app.toast(format!("{} {}. {}", tr("Created design in"), project.display(), tr("Double-click any frame to edit its layers on the canvas.")));
     Ok(result)
 }
 
 pub(crate) fn convert_dialog(app: &mut FigApp) {
-    app.pick_file(tr("Import ZIP as editable React"), &["zip"], false, |app, picked| {
+    app.pick_file(tr("Import ZIP as editable design"), &["zip"], false, |app, picked| {
         if let Some(path) = picked["path"].as_str()
             && let Err(why) = convert(app, Path::new(path))
         {
@@ -84,7 +80,7 @@ pub(crate) fn convert_dialog(app: &mut FigApp) {
 }
 
 pub(crate) fn open_dialog(app: &mut FigApp) {
-    app.pick_folder(tr("Choose a linked React project"), open_project);
+    app.pick_folder(tr("Choose a linked design folder"), open_project);
 }
 
 pub(super) fn open_project(app: &mut FigApp, root: PathBuf) {
@@ -98,18 +94,20 @@ pub(super) fn open_project(app: &mut FigApp, root: PathBuf) {
         app.show_error(tr("Choose a converted React project with Project.figcraft, its manifest and the src folder.").to_owned());
         return;
     }
-    if let Some(old) = app.ui.code_preview.sources.get(&source)
-        && old != &root
-        && old.is_dir()
-        && app
-            .session
-            .doc()
-            .is_ok_and(|doc| doc.nodes().any(|node| node.plugin_data.get("figcraft.codePreview").is_some_and(|data| data.contains(&source))))
-    {
-        app.show_error(tr("Another copy of this project is linked. Open the copy in a new window.").to_owned());
+    let root = match super::workspace::design(app, &root, &source) {
+        Ok(copy) => copy,
+        Err(e) => {
+            app.show_error(e);
+            return;
+        }
+    };
+    let entry = root.join("Project.figcraft");
+    if entry.is_symlink() || !entry.is_file() {
+        app.show_error(tr("Missing design document.").to_owned());
         return;
     }
     if app.run_user("file.open", json!({"path":entry})).is_some() {
         register(app, &json!({"sourceId":source,"directory":root}));
+        app.toast(tr("Editing a design copy. Your original files stay unchanged."));
     }
 }

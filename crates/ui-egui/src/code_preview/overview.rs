@@ -333,6 +333,7 @@ impl Overview {
 }
 
 pub(crate) fn advance(app: &mut FigApp, ctx: &Context) {
+    super::resume_design(app);
     let state = &mut app.ui.code_preview;
     if state.overviews.is_empty() {
         return;
@@ -349,7 +350,7 @@ pub(crate) fn advance(app: &mut FigApp, ctx: &Context) {
             watch.pending.clear();
             watch.sent_names.clear();
         }
-        app.session.docs.iter().any(|d| d.uid == *uid) && state.sources.get(&watch.source) == Some(&watch.folder)
+        app.session.docs.iter().any(|d| d.uid == *uid && state.sources.get(d, &watch.source) == Some(&watch.folder))
     });
     let Some(ds) = ds else { return };
     let Some(watch) = state.overviews.get_mut(&ds.uid) else { return };

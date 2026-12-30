@@ -1367,6 +1367,30 @@ fn a_list_read_back_from_history_is_not_exported_from_a_file_of_the_same_name() 
 }
 
 #[test]
+fn studio_can_locate_its_workspace_but_canvas_calls_get_no_file_grant() {
+    let folder = std::env::temp_dir().display().to_string();
+    let roots = Arc::new(figcraft_engine::file_access::Roots::new(&[], &[folder]).unwrap());
+    for (method, studio, granted) in [("agent.folders", true, true), ("engine.execute", true, false), ("engine.execute", false, true)] {
+        let (bridge, remote) = figcraft_agent::bridge::pair("Test Agent", Arc::new(|| {}));
+        let mut chat = Chat::default();
+        chat.bridge = Some(bridge);
+        chat.turn_studio = studio;
+        let agent = std::thread::spawn(move || remote.request(method, json!({})));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut requests = Vec::new();
+        while requests.is_empty() && Instant::now() < deadline {
+            requests = chat.take_bridge_calls(|| Some(roots.clone()), false);
+            std::thread::yield_now();
+        }
+        let request = requests.pop().expect("the agent request reached the window");
+        assert_eq!(request.roots.as_ref().unwrap().folders().1.is_some(), granted);
+        request.reply.send(ControlReply { id: json!(0), result: Ok(json!({})) }).unwrap();
+        chat.pump();
+        agent.join().unwrap().unwrap();
+    }
+}
+
+#[test]
 fn the_window_refuses_an_edit_for_a_developer_mode_turn_whatever_the_agent_tab_shows() {
     // `developer_mode` / `turn` / whether the edit reaches the control queue.
     for (developer_mode, turn, runs) in [(true, false, false), (false, true, false), (false, false, true)] {

@@ -19,7 +19,7 @@ pub(super) mod spread;
 pub(crate) use spread::open_at;
 
 enum Owner {
-    Board { uid: u64, frame: NodeId, binding: String },
+    Board { uid: u64, frame: NodeId, binding: String, root: PathBuf },
     Repository(PathBuf),
 }
 
@@ -91,13 +91,15 @@ pub(super) fn react_project(root: &std::path::Path) -> bool {
 impl Session {
     fn valid(&self, app: &FigApp) -> bool {
         match &self.owner {
-            Owner::Board { uid, frame, binding: link } => {
-                app.session.ds().is_ok_and(|d| d.uid == *uid)
+            Owner::Board { uid, frame, binding: link, root } => {
+                app.session.active_read_only().is_none()
+                    && app.session.ds().is_ok_and(|d| d.uid == *uid)
+                    && app.preview_root(&Active::new(link).source) == Some(root)
                     && binding(app, *frame) == Some(link.as_str())
                     && app.ui.present.is_none()
                     && !app.ui.home
             }
-            Owner::Repository(_) => true,
+            Owner::Repository(_) => repository_allowed(app),
         }
     }
 
@@ -231,28 +233,35 @@ impl Session {
 }
 
 fn begin(app: &mut FigApp, ctx: &Context, id: NodeId) -> Result<(), String> {
+    if let Some(why) = app.session.active_read_only() {
+        return Err(tr(why).to_owned());
+    }
     if app.ui.present.is_some() || app.ui.home || app.ui.view_only.is_some() {
         return Err(tr("Select a source frame in the editor.").to_owned());
     }
     let uid = app.session.ds().map_err(|e| e.to_string())?.uid;
-    let link = binding(app, id).ok_or("Select an imported source frame.")?.to_owned();
-    let board = Active::new(&link);
-    let root = app.ui.code_preview.sources.get(&board.source).ok_or("Reconnect the original source folder.")?;
-    if !verified(root, &board.source) || !board.file.ends_with(".html") || board.file.contains(['/', '\\']) || board.file.starts_with('.') {
-        return Err(tr("Missing or unsafe source. Reconnect the original source folder.").to_owned());
-    }
-    let react = react_project(root);
     if app.ui.code_preview.editor.as_ref().is_some_and(|s| s.repository() || s.pending || s.view.dirty()) {
         return Err(tr("Finish editing the current board first.").to_owned());
     }
+    super::duplicate::prepare(app, id)?;
+    let link = binding(app, id).ok_or("Select an imported source frame.")?.to_owned();
+    let board = Active::new(&link);
+    let root = app.preview_root(&board.source).cloned().ok_or("Reconnect the original source folder.")?;
+    if !verified(&root, &board.source) || !board.file.ends_with(".html") || board.file.contains(['/', '\\']) || board.file.starts_with('.') {
+        return Err(tr("Missing or unsafe source. Reconnect the original source folder.").to_owned());
+    }
+    super::workspace::writable(app, &root)?;
+    let react = react_project(&root);
     let mut view = Designer::default();
     if let Some(s) = app.ui.code_preview.editor.as_ref().filter(|s| s.inline.is_some()) {
         view.inherit_navigation(&s.view);
     }
     let (worker, watching) = match app.ui.code_preview.editor.take() {
-        Some(s) if !s.repository() && !s.stalled => (s.worker, s.watching),
+        Some(s) if matches!(&s.owner, Owner::Board { uid: owner, root: path, .. } if *owner == uid && path == &root) && !s.stalled => {
+            (s.worker, s.watching)
+        }
         _ => match app.ui.code_preview.parked.take() {
-            Some((owner, worker, watching)) if owner == uid => (worker, watching),
+            Some((owner, path, worker, watching)) if owner == uid && path == root => (worker, watching),
             _ => (Worker::start(ctx)?, false),
         },
     };
@@ -262,7 +271,7 @@ fn begin(app: &mut FigApp, ctx: &Context, id: NodeId) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     app.ui.code_preview.leave();
     app.ui.code_preview.editor = Some(Session {
-        owner: Owner::Board { uid, frame: id, binding: link },
+        owner: Owner::Board { uid, frame: id, binding: link, root },
         inline: None,
         worker,
         texture: None,
@@ -280,13 +289,21 @@ fn begin(app: &mut FigApp, ctx: &Context, id: NodeId) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn repository_allowed(app: &FigApp) -> bool {
+    app.session.tool.dev_mode && app.ui.right_tab == crate::RightTab::Inspect && app.ui.view_only.is_none()
+}
+
+fn require_repository_mode(app: &FigApp) -> Result<(), String> {
+    if repository_allowed(app) { Ok(()) } else { Err(tr("Switch to Dev Mode in an editor window to edit a live repository.").to_owned()) }
+}
+
 /// Opening a repository never executes code from a document or an arbitrary control-channel path.
 pub(crate) fn open_dialog(app: &mut FigApp) {
-    if app.ui.view_only.is_some() {
-        app.show_error(tr("Open the repository in an editor window.").to_owned());
+    if let Err(error) = require_repository_mode(app) {
+        app.show_error(error);
         return;
     }
-    app.pick_folder(tr("Open live repository"), |app, folder| match repository_root(&folder) {
+    app.pick_folder(tr("Open live repository"), |app, folder| match require_repository_mode(app).and_then(|()| repository_root(&folder)) {
         Ok(root) => app.ui.code_preview.trust_repository = Some(root),
         Err(error) => app.show_error(error),
     });
@@ -305,10 +322,14 @@ fn repository_root(folder: &Path) -> Result<PathBuf, String> {
 }
 
 pub(crate) fn confirm_repository(app: &mut FigApp, ctx: &Context) {
+    if !repository_allowed(app) {
+        app.ui.code_preview.trust_repository = None;
+        return;
+    }
     let Some(root) = app.ui.code_preview.trust_repository.as_ref() else { return };
     let response = egui::Modal::new(egui::Id::unique("trust_live_repository")).show(ctx, |ui| {
         ui.set_width((ctx.content_rect().width() - 32.0).clamp(0.0, 460.0));
-        ui.heading(tr("Trust this repository?"));
+        ui.heading(tr("Allow direct source edits in Dev Mode?"));
         ui.label(root.display().to_string());
         ui.label(tr("FigCraft will run the repository’s development server, which executes local project code with your user permissions. Applied design edits write directly to real source files."));
         ui.label(tr("Only open a repository whose code and dependencies you trust."));
@@ -318,7 +339,7 @@ pub(crate) fn confirm_repository(app: &mut FigApp, ctx: &Context) {
             if ui.memory(|m| m.focused().is_none()) {
                 cancel.request_focus();
             }
-            (cancel.clicked(), ui.button(tr("Trust and open")).clicked())
+            (cancel.clicked(), ui.button(tr("Trust and allow source writes")).clicked())
         }).inner
     });
     let (cancel, trust) = response.inner;
@@ -337,9 +358,7 @@ fn begin_repository(app: &mut FigApp, ctx: &Context, folder: &Path) -> Result<()
     if app.ui.code_preview.editor.is_some() {
         return Err(tr("Close the current designer before opening another repository.").to_owned());
     }
-    if app.ui.view_only.is_some() {
-        return Err(tr("Open the repository in an editor window.").to_owned());
-    }
+    require_repository_mode(app)?;
     let root = repository_root(folder)?;
     if root != folder {
         return Err(tr("The repository path changed. Choose and trust it again.").to_owned());
@@ -351,7 +370,7 @@ fn begin_repository(app: &mut FigApp, ctx: &Context, folder: &Path) -> Result<()
         owner: Owner::Repository(root.clone()),
         inline: None,
         worker,
-        view: Designer::default(),
+        view: Designer::live_repository(),
         texture: None,
         data: json!({"repository":true,"react":true,"source":root.display().to_string()}),
         error: None,
@@ -377,7 +396,7 @@ pub(crate) fn entry(app: &mut FigApp, ui: &mut egui::Ui) {
     let id = *id;
     let Some(link) = binding(app, id) else { return };
     let source = Active::new(link).source;
-    let linked = app.ui.code_preview.sources.get(&source).filter(|root| verified(root, &source));
+    let linked = app.preview_root(&source).filter(|root| verified(root, &source));
     let is_react = linked.is_some_and(|root| react_project(root));
     let connected = linked.is_some();
     ui.add_space(8.);
@@ -473,8 +492,8 @@ fn act(app: &mut FigApp, action: Value) -> Result<Value, String> {
         if !leave {
             app.ui.code_preview.editor = Some(s);
         } else if kind == "close" && s.inline.is_some() && !s.stalled {
-            if let Owner::Board { uid, .. } = s.owner {
-                app.ui.code_preview.parked = Some((uid, s.worker, s.watching));
+            if let Owner::Board { uid, root, .. } = s.owner {
+                app.ui.code_preview.parked = Some((uid, root, s.worker, s.watching));
             }
         } else if kind == "present" {
             app.run("proto.present", json!({"start":id.0})).ok_or("Could not enter Present.")?;
@@ -628,8 +647,9 @@ fn design_drag(ctx: &Context, params: &Value) -> Result<(), String> {
 /// The caller can select only a registered local frame or the launch-authorized test repository.
 pub(super) fn control(app: &mut FigApp, ctx: &Context, op: &str, p: &Value) -> Result<Value, String> {
     if op == "repoOpen" {
-        if p.as_object().is_none_or(|o| o.len() != 1) {
-            return Err("Repository testing takes no caller-supplied path or other parameter".into());
+        require_repository_mode(app)?;
+        if p["writeThrough"] != true || p["op"] != "repoOpen" || p.as_object().is_none_or(|o| o.len() != 2) {
+            return Err("Repository testing requires writeThrough: true and accepts no caller-supplied path".into());
         }
         let root = test_repository_root()?;
         begin_repository(app, ctx, &root)?;
@@ -644,6 +664,13 @@ pub(super) fn control(app: &mut FigApp, ctx: &Context, op: &str, p: &Value) -> R
         let id = NodeId(p["id"].as_u64().ok_or("Missing frame id")?);
         begin(app, ctx, id)?;
         return Ok(json!({"queued":true,"sequence":app.ui.code_preview.sequence}));
+    }
+    if app.ui.code_preview.editor.as_ref().is_some_and(Session::repository) && !repository_allowed(app) {
+        app.ui.code_preview.editor = None;
+        return Err("Live repository closed outside Dev Mode".into());
+    }
+    if app.ui.code_preview.editor.as_ref().is_some_and(|s| !s.valid(app)) {
+        return Err("The active designer belongs to a different document.".into());
     }
     let state = &mut app.ui.code_preview;
     let Some(s) = state.editor.as_mut() else { return Err("No active designer".into()) };
@@ -819,4 +846,30 @@ mod export_tests {
         assert!(selection_png(&data, 2).is_err());
         assert!(selection_png(&data, 3).is_err());
     }
+}
+
+#[test]
+fn live_repository_requires_dev_mode_and_explicit_write_through() {
+    let mut ui = crate::layers_drag_tests::Ui::new(figcraft_engine::Session::empty());
+    let app = &mut ui.app;
+    let visible = |app: &FigApp| {
+        crate::menus::palette_sections(app, "Open live repository", crate::menus::PaletteTab::All)
+            .iter()
+            .any(|(_, rows)| rows.iter().any(|row| row.key == "command:file.openLiveRepository"))
+    };
+    assert!(!visible(app));
+    let request = json!({"op":"repoOpen","writeThrough":true});
+    assert!(control(app, &ui.ctx, "repoOpen", &request).unwrap_err().contains("Dev Mode"));
+    app.ui.right_tab = crate::RightTab::Inspect;
+    assert!(control(app, &ui.ctx, "repoOpen", &request).unwrap_err().contains("Dev Mode"));
+    app.session.tool.dev_mode = true;
+    assert!(visible(app));
+    for p in [json!({"op":"repoOpen"}), json!({"op":"repoOpen","writeThrough":false}), json!({"op":"repoOpen","writeThrough":true,"root":"."})] {
+        assert!(control(app, &ui.ctx, "repoOpen", &p).unwrap_err().contains("writeThrough"));
+    }
+    app.ui.code_preview.trust_repository = Some(PathBuf::from("pending"));
+    app.ui.right_tab = crate::RightTab::Design;
+    confirm_repository(app, &ui.ctx);
+    assert!(app.ui.code_preview.trust_repository.is_none());
+    assert!(begin_repository(app, &ui.ctx, Path::new("pending")).unwrap_err().contains("Dev Mode"));
 }

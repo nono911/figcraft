@@ -41,6 +41,8 @@ pub mod live;
 pub mod menus;
 pub mod motion;
 pub mod notices;
+mod offline_presence;
+pub mod offline_ui;
 mod packed;
 pub mod pending_open;
 pub mod popover;
@@ -1009,6 +1011,9 @@ pub struct UiState {
     pub docked_plugins: Vec<String>,
     /// Live sessions: remote cursors as drawn, the Join dialog.
     pub live: live::LiveUi,
+    /// Local team controls. Invites stay out of UI inspection.
+    pub offline: offline_ui::State,
+    pub(crate) team: offline_presence::State,
     /// Home ▸ Online.
     pub online: online::OnlineUi,
     /// The window was asked to close with unsaved changes: the question shows.
@@ -1184,6 +1189,8 @@ impl Default for UiState {
             plugin_form: None,
             docked_plugins: Vec::new(),
             live: live::LiveUi::default(),
+            offline: offline_ui::State::default(),
+            team: offline_presence::State::default(),
             online: online::OnlineUi::default(),
             confirm_close: false,
             close_tab: None,

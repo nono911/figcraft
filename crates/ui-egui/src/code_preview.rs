@@ -1,6 +1,10 @@
 //! Interactive document previews use an isolated child process, never a browser in the editor.
 //! Files store an opaque source id. A file alone cannot nominate a path for executing scripts.
 mod covers;
+mod duplicate;
+mod handoff;
+mod workspace;
+pub(crate) use handoff::{handoff_files, set_handoff};
 mod designer;
 pub(crate) mod overview;
 pub(crate) mod react;
@@ -22,19 +26,53 @@ use worker::Worker;
 
 #[derive(Default)]
 pub(crate) struct State {
-    sources: HashMap<String, PathBuf>,
+    checked_document: Option<(u64, Option<String>)>,
+    sources: Sources,
     overviews: HashMap<u64, overview::Overview>,
     active: Option<Active>,
     editor: Option<studio::Session>,
     // One project worker can keep undo history when focus returns to the native frames.
-    parked: Option<(u64, Worker, bool)>,
+    parked: Option<(u64, PathBuf, Worker, bool)>,
     trust_repository: Option<PathBuf>,
     sequence: u64,
     covers: Option<covers::Job>,
     cover_status: Value,
 }
 
+// The same source ID can occur in independent team copies. Only a
+// document's own link may authorize its previews and edits.
+#[derive(Default)]
+struct Sources {
+    designs: Option<PathBuf>,
+    roots: HashMap<(u64, String), PathBuf>,
+}
+
+impl Sources {
+    fn managed<'a>(&self, ds: &'a figcraft_engine::DocState) -> Option<&'a Path> {
+        let path = Path::new(ds.path.as_deref()?);
+        let folder = path.parent()?;
+        (path.file_name()? == "Project.figcraft" && folder.parent()? == self.designs.as_deref()?).then_some(folder)
+    }
+
+    fn accepts(&self, ds: &figcraft_engine::DocState, root: &Path) -> bool {
+        self.managed(ds).is_none_or(|folder| folder == root && !folder.is_symlink() && !folder.join("Project.figcraft").is_symlink())
+    }
+
+    fn get(&self, ds: &figcraft_engine::DocState, source: &str) -> Option<&PathBuf> {
+        self.roots.get(&(ds.uid, source.to_owned())).filter(|root| self.accepts(ds, root))
+    }
+}
+
+impl FigApp {
+    fn preview_root(&self, source: &str) -> Option<&PathBuf> {
+        self.ui.code_preview.sources.get(self.session.ds().ok()?, source)
+    }
+}
+
 impl State {
+    pub(crate) fn editing_team_source(&self) -> bool {
+        self.editor.is_some()
+    }
     pub fn leave(&mut self) {
         self.active = None;
         self.covers = None;
@@ -43,6 +81,7 @@ impl State {
 }
 
 struct Active {
+    owner: Option<u64>,
     binding: String,
     file: String,
     origin: String,
@@ -75,7 +114,14 @@ pub fn import_dialog(app: &mut FigApp) {
             return;
         };
         let Some(stem) = path.file_stem() else { return };
-        let mut dir = path.with_file_name(stem);
+        let base = match workspace::base(app) {
+            Ok(dir) => dir,
+            Err(e) => {
+                app.show_error(e);
+                return;
+            }
+        };
+        let mut dir = base.join(stem);
         let mut name = stem.to_owned();
         name.push("-preview");
         dir.set_file_name(&name);
@@ -102,13 +148,57 @@ pub fn register(app: &mut FigApp, result: &Value) {
     }
 }
 
-fn link(app: &mut FigApp, source: String, folder: PathBuf) {
-    if studio::react_project(&folder)
-        && let Ok(ds) = app.session.ds()
-    {
-        app.ui.code_preview.overviews.insert(ds.uid, overview::Overview::new(source.clone(), folder.clone()));
+// A recent file can resume only inside the app-owned design folder. Never
+// resolve a local path from untrusted document data or auto-open a live repo.
+fn resume_design(app: &mut FigApp) {
+    let Ok(ds) = app.session.ds() else { return };
+    let state = &mut app.ui.code_preview;
+    if app.ui.home || state.checked_document.as_ref().is_some_and(|(uid, path)| *uid == ds.uid && path == &ds.path) {
+        return;
     }
-    app.ui.code_preview.sources.insert(source, folder);
+    state.checked_document = Some((ds.uid, ds.path.clone()));
+    state.sources.roots.retain(|(uid, _), _| app.session.docs.iter().any(|d| d.uid == *uid));
+    let Some(folder) = state.sources.managed(ds) else { return };
+    if !state.sources.accepts(ds, folder) || !studio::react_project(folder) {
+        return;
+    }
+    let Ok(bytes) = figcraft_engine::file_access::read_capped(folder.join(".figcraft-code-preview-id"), 64) else { return };
+    let Ok(source) = String::from_utf8(bytes) else { return };
+    if state.sources.get(ds, &source).is_some() && state.overviews.contains_key(&ds.uid) {
+        return;
+    }
+    if !verified(folder, &source)
+        || !ds.doc.nodes().any(|n| n.plugin_data.get("figcraft.codePreview").is_some_and(|b| Active::new(b).source == source))
+    {
+        return;
+    }
+    let folder = folder.to_path_buf();
+    link(app, source, folder);
+}
+
+fn link(app: &mut FigApp, source: String, folder: PathBuf) {
+    let folder = match workspace::design(app, &folder, &source) {
+        Ok(copy) => copy,
+        Err(e) => {
+            app.show_error(e);
+            return;
+        }
+    };
+    let Ok(ds) = app.session.ds() else { return };
+    let state = &mut app.ui.code_preview;
+    let key = (ds.uid, source.clone());
+    if !state.sources.accepts(ds, &folder) || state.sources.get(ds, &source).is_some_and(|old| old != &folder && old.is_dir()) {
+        app.show_error(tr("Choose the original source folder for this document.").to_owned());
+        return;
+    }
+    if state.sources.roots.get(&key) != Some(&folder) {
+        state.leave();
+        state.parked = None;
+    }
+    if studio::react_project(&folder) {
+        state.overviews.insert(ds.uid, overview::Overview::new(source, folder.clone()));
+    }
+    state.sources.roots.insert(key, folder);
 }
 
 fn verified(folder: &Path, source: &str) -> bool {
@@ -138,6 +228,7 @@ impl Active {
         let full_size = dimensions(&data, fallback);
         let viewport = device(full_size);
         Self {
+            owner: None,
             binding: binding.to_string(),
             origin: file.clone(),
             file,
@@ -296,10 +387,15 @@ pub fn stop(app: &mut FigApp) {
     }
 }
 
-fn ensure_active(state: &mut State, ctx: &Context, binding: &str) {
-    if state.active.as_ref().is_none_or(|p| p.binding != binding) {
+fn ensure_active(state: &mut State, ds: &figcraft_engine::DocState, ctx: &Context, binding: &str) {
+    if state
+        .active
+        .as_ref()
+        .is_none_or(|p| p.owner != Some(ds.uid) || p.binding != binding || (p.worker.is_some() && state.sources.get(ds, &p.source).is_none()))
+    {
         let mut active = Active::new(binding);
-        if let Some(path) = state.sources.get(&active.source) {
+        active.owner = Some(ds.uid);
+        if let Some(path) = state.sources.get(ds, &active.source) {
             if let Err(why) = active.launch(ctx, path) {
                 active.error = Some(why);
             }
@@ -317,10 +413,12 @@ pub fn show(app: &mut FigApp, ui: &mut egui::Ui, binding: &str, frame: figcraft_
         app.ui.code_preview.covers = None;
     }
     let state = &mut app.ui.code_preview;
-    ensure_active(state, ui.ctx(), binding);
+    let Ok(ds) = app.session.ds() else { return false };
+    let uid = ds.uid;
+    ensure_active(state, ds, ui.ctx(), binding);
     let Some(p) = state.active.as_mut() else { return false };
     p.poll(ui.ctx(), &mut state.sequence);
-    let folder = state.sources.get(&p.source);
+    let folder = state.sources.get(ds, &p.source);
     // A static cover is opt-in: it modifies the owning document and may contain form data.
     let size = app
         .session
@@ -337,7 +435,7 @@ pub fn show(app: &mut FigApp, ui: &mut egui::Ui, binding: &str, frame: figcraft_
         surface::Action::Connect => {
             let source = p.source.clone();
             app.pick_folder(tr("Reconnect preview folder"), move |app, folder| {
-                if verified(&folder, &source) {
+                if app.session.ds().is_ok_and(|ds| ds.uid == uid) && verified(&folder, &source) {
                     link(app, source, folder);
                     app.ui.code_preview.leave();
                 } else {
@@ -370,6 +468,11 @@ pub fn control(app: &mut FigApp, ctx: &Context, params: &Value) -> Result<Value,
         return Err("Preview testing is disabled for this launch.".to_owned());
     }
     let op = params["op"].as_str().ok_or("Missing preview operation")?;
+    if op == "setHandoff" {
+        resume_design(app);
+        let id = figcraft_doc::NodeId(params["id"].as_u64().ok_or("Missing frame id")?);
+        return handoff::apply(app, id, params["ready"].as_bool().ok_or("Missing ready flag")?);
+    }
     if op == "overviewStatus" {
         let uid = app.session.ds().map_err(|e| e.to_string())?.uid;
         return app.ui.code_preview.overviews.get(&uid).map(overview::Overview::status).ok_or("No linked project".into());
@@ -393,6 +496,7 @@ pub fn control(app: &mut FigApp, ctx: &Context, params: &Value) -> Result<Value,
         return react::convert(app, &path);
     }
     if op == "repoOpen" || op.starts_with("design") {
+        resume_design(app);
         return studio::control(app, ctx, op, params);
     }
     if matches!(op, "covers" | "coverStatus") {
@@ -406,6 +510,7 @@ pub fn control(app: &mut FigApp, ctx: &Context, params: &Value) -> Result<Value,
         return Ok(app.ui.code_preview.cover_status.clone());
     }
     let state = &mut app.ui.code_preview;
+    let ds = app.session.ds().map_err(|e| e.to_string())?;
     let present = app.ui.present.as_mut().ok_or("No active code preview")?;
     if op == "switch" {
         // Reuse only the helper process. Each board gets a new isolated browsing
@@ -418,14 +523,15 @@ pub fn control(app: &mut FigApp, ctx: &Context, params: &Value) -> Result<Value,
             return Err("Preview busy".into());
         }
         let mut next = Active::new(target);
-        if next.source != current.source {
+        next.owner = Some(ds.uid);
+        if next.owner != current.owner || next.source != current.source {
             return Err("Different preview source".into());
         }
         if params["full"] == true {
             next.viewport = next.full_size;
             next.full = true;
         }
-        let folder = state.sources.get(&next.source).ok_or("Reconnect the preview source.")?;
+        let folder = state.sources.get(ds, &next.source).ok_or("Reconnect the preview source.")?;
         next.worker = current.worker.take();
         if let Err(why) = next.launch(ctx, folder) {
             current.worker = next.worker.take();
@@ -444,7 +550,7 @@ pub fn control(app: &mut FigApp, ctx: &Context, params: &Value) -> Result<Value,
         .and_then(|d| d.node(present.current))
         .and_then(|n| n.plugin_data.get("figcraft.codePreview"))
         .ok_or("No active code preview")?;
-    ensure_active(state, ctx, binding);
+    ensure_active(state, ds, ctx, binding);
     let active = state.active.as_mut().ok_or("No active code preview")?;
     // Automated callers explicitly request each frame to timestamp comparisons.
     active.refresh_until = None;

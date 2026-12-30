@@ -31,8 +31,8 @@ impl Job {
         let state = &app.ui.code_preview;
         let active = state.active.as_ref().ok_or("Open a code preview first.")?;
         let source = active.source.clone();
-        let folder = state.sources.get(&source).ok_or("Reconnect the source folder.")?.clone();
         let ds = app.session.ds().map_err(|e| e.to_string())?;
+        let folder = state.sources.get(ds, &source).filter(|_| active.owner == Some(ds.uid)).ok_or("Reconnect the source folder.")?.clone();
         let mut queue = Vec::new();
         for page in ds.doc.pages.iter().rev() {
             for id in ds.doc.top_frames(*page).into_iter().rev() {
@@ -73,7 +73,7 @@ impl Job {
 
     pub fn tick(&mut self, app: &mut FigApp, ctx: &Context) -> Result<(), String> {
         let ds = app.session.ds().map_err(|e| e.to_string())?;
-        if ds.uid != self.uid {
+        if ds.uid != self.uid || app.preview_root(&self.source) != Some(&self.folder) {
             return Err("Preview document changed.".into());
         }
         let reply = match self.worker.frames.try_recv() {

@@ -107,10 +107,11 @@ fn menu_to_present_keyboard_and_reload() {
     let react = std::env::var_os("PREVIEW_TEST_REACT").is_some();
     let templates: Value = serde_json::from_str(&std::env::var("PREVIEW_TEST_CONTROLS").unwrap()).unwrap();
     let mut ui = Ui::new(figcraft_engine::Session::empty());
+    ui.app.set_design_folder(zip.parent().unwrap().join("Designs"));
     ui.app.services = Box::new(LocalPicker(zip));
     crate::menus::invoke(&mut ui.app, if react { "file.convertReact" } else { "file.importCodePreview" });
     ui.app.poll_dialog(&ui.ctx);
-    assert_eq!(ui.app.ui.code_preview.sources.len(), 1, "{:?}", ui.app.ui.last_error);
+    assert_eq!(ui.app.ui.code_preview.sources.roots.len(), 1, "{:?}", ui.app.ui.last_error);
     assert!(ui.app.ui.code_preview.active.is_none());
     let doc = ui.app.session.doc().unwrap();
     let mut frames = Vec::new();
@@ -128,7 +129,7 @@ fn menu_to_present_keyboard_and_reload() {
     assert_eq!(count, 275);
     assert_eq!(doc.pages.len(), 15);
     println!("Menu imported {count} code frames on 15 pages without opening a renderer");
-    let source = ui.app.ui.code_preview.sources.values().next().unwrap().clone();
+    let source = ui.app.ui.code_preview.sources.roots.values().next().unwrap().clone();
     if std::env::var_os("PREVIEW_TEST_DRAG").is_some() {
         for &id in &frames {
             let node = ui.app.session.doc().unwrap().get(id).unwrap();
@@ -139,16 +140,16 @@ fn menu_to_present_keyboard_and_reload() {
             studio::test_drag(&mut ui, id, &file, react);
         }
     }
-    ui.app.ui.code_preview.sources.clear();
+    ui.app.ui.code_preview.sources.roots.clear();
     for id in frames {
         let node = ui.app.session.doc().unwrap().get(id).unwrap();
         let link: Value = serde_json::from_str(&node.plugin_data["figcraft.codePreview"]).unwrap();
         let file = link["file"].as_str().unwrap();
         let controls = &templates[file];
         ui.app.run("proto.present", json!({"start":id.0})).unwrap();
-        if ui.app.ui.code_preview.sources.is_empty() {
+        if ui.app.ui.code_preview.sources.roots.is_empty() {
             reconnect(&mut ui, source.clone());
-            assert_eq!(ui.app.ui.code_preview.sources.len(), 1, "one reconnection for both frames");
+            assert_eq!(ui.app.ui.code_preview.sources.roots.len(), 1, "one reconnection for both frames");
             println!("EGUI checked disconnected Present and reconnected both frames using the folder picker");
         }
         settle(&mut ui);
@@ -211,10 +212,11 @@ fn menu_to_present_keyboard_and_reload() {
 fn open_linked_react_folder() {
     let root = PathBuf::from(std::env::var_os("PREVIEW_TEST_PROJECT").unwrap());
     let mut ui = Ui::new(figcraft_engine::Session::empty());
+    ui.app.set_design_folder(root.parent().unwrap().to_owned());
     ui.app.services = Box::new(LocalPicker(root.clone()));
     crate::menus::invoke(&mut ui.app, "file.openReact");
     ui.app.poll_dialog(&ui.ctx);
-    assert_eq!(ui.app.ui.code_preview.sources.len(), 1, "{:?}", ui.app.ui.last_error);
+    assert_eq!(ui.app.ui.code_preview.sources.roots.len(), 1, "{:?}", ui.app.ui.last_error);
     let doc = ui.app.session.doc().unwrap();
     let code: Vec<_> = doc.nodes().filter_map(|n| n.plugin_data.get("figcraft.codePreview")).collect();
     assert_eq!(code.len(), 275);
@@ -222,7 +224,7 @@ fn open_linked_react_folder() {
     for info in code {
         let data: Value = serde_json::from_str(info).unwrap();
         let key = data["sourceId"].as_str().unwrap();
-        assert_eq!(ui.app.ui.code_preview.sources.get(key), Some(&root));
+        assert_eq!(ui.app.preview_root(key), Some(&root));
         let stem = data["file"].as_str().unwrap().strip_suffix(".dc.html").unwrap();
         assert!(root.join("src/pages").join(format!("{stem}.tsx")).is_file());
     }
@@ -313,4 +315,133 @@ fn egui_pointer_stream() {
             break;
         }
     }
+}
+
+#[test]
+fn handoff_uses_a_persistent_design_copy_and_keeps_the_approved_source() {
+    use std::fs;
+    let sandbox = std::env::temp_dir().join(format!("figcraft-handoff-{}-{}", std::process::id(), chrono::Utc::now().timestamp_micros()));
+    let root = sandbox.join("checkout");
+    fs::create_dir_all(root.join(".git")).unwrap();
+    let source = "1234567890abcdef1234567890abcdef";
+    let page = "Board.dc.html";
+    for (name, bytes) in [
+        (".figcraft-code-preview-id", source),
+        (workspace::FILES, r#"["Board.dc.html"]"#),
+        (workspace::BOARDS, r#"{"Board.dc.html":[100,100]}"#),
+        (page, "Before"),
+        (".env", "private"),
+    ] {
+        fs::write(root.join(name), bytes).unwrap();
+    }
+    let mut ui = Ui::new(figcraft_engine::Session::new());
+    let app = &mut ui.app;
+    app.set_design_folder(root.join("Drafts"));
+    assert!(workspace::design(app, &root, source).is_err());
+    assert!(!root.join("Drafts").exists());
+    app.set_design_folder(sandbox.join("Designs"));
+    let design = workspace::design(app, &root, source).unwrap();
+    assert!(!design.join(".git").exists() && !design.join(".env").exists());
+    let binding = json!({"sourceId":source,"file":page}).to_string();
+    let node = app.try_run_user("frame.create", json!({"width":100,"height":100,"x":0,"y":0})).unwrap();
+    let id = figcraft_doc::NodeId(node["id"].as_u64().unwrap());
+    app.try_run_user("node.set", json!({"id":id,"props":{"pluginData":{"figcraft.codePreview":binding}}})).unwrap();
+    assert!(handoff::apply(app, id, true).is_err());
+    assert!(app.session.doc().unwrap().node(id).unwrap().dev_status.is_none());
+    link(app, source.into(), root.clone());
+    handoff::apply(app, id, true).unwrap();
+    let approved = |app: &FigApp| {
+        design.join(".figcraft-ready").join(&app.session.doc().unwrap().node(id).unwrap().plugin_data["figcraft.readySource"]).join(page)
+    };
+    let old = approved(app);
+    fs::write(design.join(page), "Experiment").unwrap();
+    assert_eq!(workspace::design(app, &root, source).unwrap(), design);
+    assert_eq!(fs::read_to_string(&old).unwrap(), "Before");
+    assert_eq!(fs::read_to_string(root.join(page)).unwrap(), "Before");
+    handoff::apply(app, id, true).unwrap();
+    assert_eq!(fs::read_to_string(approved(app)).unwrap(), "Experiment");
+    assert_eq!(fs::read_to_string(&old).unwrap(), "Before");
+    let copy = app.try_run_user("edit.duplicate", json!({"ids":[id]})).unwrap();
+    let copy = figcraft_doc::NodeId(copy["ids"][0].as_u64().unwrap());
+    duplicate::prepare(app, id).unwrap();
+    let copy_link = &app.session.doc().unwrap().node(copy).unwrap().plugin_data["figcraft.codePreview"];
+    let new = design.join(Active::new(copy_link).file);
+    fs::write(new, "Another option").unwrap();
+    assert_eq!(fs::read_to_string(design.join(page)).unwrap(), "Experiment");
+    fs::remove_dir_all(sandbox).unwrap();
+}
+
+#[test]
+fn managed_copies_with_identical_bindings_isolate_previews_duplicates_and_handoff() {
+    use std::fs;
+    let sandbox = std::env::temp_dir().join(format!("figcraft-team-copies-{}-{}", std::process::id(), chrono::Utc::now().timestamp_micros()));
+    fs::create_dir(&sandbox).unwrap();
+    let designs = sandbox.canonicalize().unwrap();
+    let original = designs.join("Original");
+    let shared = designs.join("Team-copy");
+    let source = "1234567890abcdef1234567890abcdef";
+    let page = "Board.dc.html";
+    let binding = json!({"sourceId":source,"file":page}).to_string();
+    let mut ui = Ui::new(figcraft_engine::Session::new());
+    let app = &mut ui.app;
+    app.set_design_folder(designs);
+    let mut frames = vec![];
+    for (root, content) in [(&original, "Original"), (&shared, "Shared")] {
+        fs::create_dir_all(root.join("src/pages")).unwrap();
+        fs::create_dir_all(root.join("src/components")).unwrap();
+        fs::create_dir_all(root.join("src/styles")).unwrap();
+        for (name, bytes) in [
+            (".figcraft-code-preview-id", source),
+            (workspace::FILES, r#"["Board.dc.html"]"#),
+            (workspace::BOARDS, r#"{"Board.dc.html":[100,100]}"#),
+            (".figcraft-react.json", "{}"),
+            ("src/pages/Board.tsx", content),
+            ("src/components/index.tsx", ""),
+            ("src/styles/tokens.css", ""),
+            (page, content),
+        ] {
+            fs::write(root.join(name), bytes).unwrap();
+        }
+        if root == &shared {
+            app.try_run_user("file.new", json!({})).unwrap();
+        }
+        let node = app.try_run_user("frame.create", json!({"width":100,"height":100,"x":0,"y":0})).unwrap();
+        let id = figcraft_doc::NodeId(node["id"].as_u64().unwrap());
+        app.try_run_user("node.set", json!({"id":id,"props":{"pluginData":{"figcraft.codePreview":binding}}})).unwrap();
+        app.try_run_user("file.saveAs", json!({"path":root.join("Project.figcraft")})).unwrap();
+        frames.push(id);
+        assert!(app.preview_root(source).is_none());
+        if root == &shared {
+            let mut old = Active::new(&binding);
+            old.owner = Some(app.session.docs[0].uid);
+            old.result = json!({"file":"original contents"});
+            app.ui.code_preview.active = Some(old);
+            ensure_active(&mut app.ui.code_preview, app.session.ds().unwrap(), &ui.ctx, &binding);
+            let current = app.ui.code_preview.active.as_ref().unwrap();
+            assert!(current.result.is_null() && current.worker.is_none() && current.error.is_some());
+        }
+        resume_design(app);
+        assert_eq!(app.preview_root(source), Some(root));
+    }
+    link(app, source.into(), original.clone());
+    assert_eq!(app.preview_root(source), Some(&shared));
+    let id = frames[1];
+    handoff::apply(app, id, true).unwrap();
+    let key = &app.session.doc().unwrap().node(id).unwrap().plugin_data["figcraft.readySource"];
+    assert_eq!(fs::read_to_string(shared.join(".figcraft-ready").join(key).join(page)).unwrap(), "Shared");
+    assert!(!original.join(".figcraft-ready").exists());
+    let copy = app.try_run_user("edit.duplicate", json!({"ids":[id]})).unwrap();
+    let copy = figcraft_doc::NodeId(copy["ids"][0].as_u64().unwrap());
+    duplicate::prepare(app, id).unwrap();
+    let file = Active::new(&app.session.doc().unwrap().node(copy).unwrap().plugin_data["figcraft.codePreview"]).file;
+    assert_eq!(fs::read_to_string(shared.join(&file)).unwrap(), "Shared");
+    assert!(!original.join(&file).exists());
+    app.session.active = 0;
+    assert_eq!(app.preview_root(source), Some(&original));
+    app.session.ds_mut().unwrap().path = Some(shared.join("Project.figcraft").to_string_lossy().into_owned());
+    assert!(app.preview_root(source).is_none());
+    assert!(handoff::apply(app, frames[0], true).is_err());
+    resume_design(app);
+    assert_eq!(app.preview_root(source), Some(&shared));
+    fs::remove_dir_all(sandbox).unwrap();
 }

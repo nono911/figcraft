@@ -1003,7 +1003,7 @@ fn escape(app: &mut FigApp, ctx: &egui::Context, editor: bool) -> bool {
 fn draft_composer(app: &mut FigApp, ctx: &egui::Context, at: Pos2, bounds: Rect, target: Option<(NodeId, NodeId)>) {
     let Some((x, y, mut text)) = app.ui.comments.draft.clone() else { return };
     let t = Tokens::get(ctx);
-    let people = app.session.doc().map(|d| d.comment_people()).unwrap_or_default();
+    let people = app.team_comment_people();
     let me = me(app);
     let mut pick = std::mem::take(&mut app.ui.comments.mention);
     let mut post = false;
@@ -1074,7 +1074,7 @@ pub fn thread(app: &mut FigApp, ctx: &egui::Context, id: u64, anchor: Pos2, boun
         app.ui.comments.mention = MentionPick::default();
         return;
     }
-    let people = ds.doc.comment_people();
+    let people = app.team_comment_people();
     let me = me(app);
     if c.is_unread(&me) && !previewing {
         app.run("comment.markRead", json!({"id": id}));

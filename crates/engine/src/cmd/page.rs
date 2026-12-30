@@ -161,6 +161,7 @@ pub fn specs() -> Vec<CommandSpec> {
             for (c, copy) in children.iter().zip(&copied) {
                 copies.extend(doc.subtree(*c).into_iter().zip(doc.subtree(*copy)));
             }
+            crate::devinspect::reset_copied_frames(doc, copies.iter().copied());
             // The copy keeps the page's colour, flows (pointing at the copied frames), prototype settings,
             // audio tracks (sharing their files) and guides.
             let guides = doc.get(src)?.guides.clone();

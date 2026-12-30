@@ -201,3 +201,16 @@ fn font_search_stays_open_until_a_family_is_selected() {
     let action = ui.click(&data, "Thonburi").expect("selecting a font commits a single style change");
     assert_eq!(action["values"]["font-family"], "Thonburi");
 }
+
+#[test]
+fn live_repository_stays_in_developer_mode() {
+    let mut ui = Surface::new();
+    ui.designer = Designer::live_repository();
+    let data = json!({"repository":true,"react":true,"route":"/","revision":"a","width":400,"height":300,"nodes":[]});
+    ui.draw(&data, vec![]);
+    ui.draw(&data, vec![]);
+    assert!(ui.labels.keys().any(|label| label.starts_with("Live source")));
+    assert!(ui.click(&data, "Developer Mode").is_none());
+    assert!(ui.designer.dev_mode);
+    assert!(ui.labels.contains_key("Close repository"));
+}

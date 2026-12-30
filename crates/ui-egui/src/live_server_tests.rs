@@ -64,6 +64,8 @@ fn the_publish_dialog() {
     // From the Share popover, then publish.
     let shapes = h.frames(2);
     h.click(text_center(&shapes, "Share"));
+    let landing = h.frames(3);
+    h.click(text_center(&landing, "Sharing settings"));
     let shapes = h.frames(2);
     h.click(text_center(&shapes, "Advanced"));
     let shapes = h.frames(2);

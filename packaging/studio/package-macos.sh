@@ -108,6 +108,8 @@ with open(path, "wb") as stream:
         "CFBundleShortVersionString": base, "CFBundleVersion": base,
         "FigCraftVersion": version, "FigCraftBuildCommit": commit,
         "LSApplicationCategoryType": "public.app-category.graphics-design",
+        "NSBonjourServices": ["_figcraft._tcp"],
+        "NSLocalNetworkUsageDescription": "Find and connect to offline teams on your local network.",
         "LSMinimumSystemVersion": "11.0", "NSHighResolutionCapable": True,
         "NSRequiresAquaSystemAppearance": False, "NSSupportsAutomaticGraphicsSwitching": True,
     }, stream)

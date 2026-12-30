@@ -801,6 +801,7 @@ fn show_page(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker, linked: bool) {
     crate::comments::draw(app, &painter);
     crate::live_text::draw(app, &painter);
     crate::live::draw(app, &painter, &ctx);
+    crate::offline_presence::draw(app, ui, &painter, &t);
     crate::live::agent::draw(app, &painter, &ctx);
     crate::live::chat_box(app, &ctx);
     // The other banners float below the strip that says the session is disconnected.

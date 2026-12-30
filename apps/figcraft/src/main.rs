@@ -40,6 +40,7 @@ mod gamepad;
 mod graphics;
 mod launch_profile;
 mod nightly_session;
+mod offline;
 mod process_identity;
 mod profile_root;
 mod projects_store;
@@ -85,6 +86,7 @@ use serde_json::json;
 
 /// The app state lives in [`figcraft_ui_egui::windows`] (other windows draw it too).
 struct App {
+    teams: offline::Controller,
     queue: Arc<Mutex<Vec<ControlRequest>>>,
     /// The control server `--control PORT` started, stopped when the app closes.
     control: Option<control_server::Running>,
@@ -178,6 +180,7 @@ impl eframe::App for App {
             figcraft_ui_egui::windows::guard(fig, ctx, |fig| fig.background_tick(ctx));
             #[cfg(target_os = "macos")]
             apple_events::poll(&self.apple_events, fig, ctx);
+            self.teams.tick(fig, ctx);
             fig.title()
         });
         // Window title follows the document.
@@ -384,6 +387,13 @@ fn open_startup_files(app: &mut FigApp, files: &[String]) {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn configure_design_folder(fig: &mut FigApp) {
+    if let Some(config) = services::config_dir() {
+        fig.set_design_folder(config.join("Designs"));
+    }
+}
+
 /// Start the desktop editor with native services, confined file watching and the optional
 /// control channel; all document refreshes continue through the engine command interface.
 fn main() -> eframe::Result {
@@ -568,6 +578,8 @@ fn main() -> eframe::Result {
         }
         fig.set_startup_update_check(true);
     }
+    #[cfg(target_os = "macos")]
+    configure_design_folder(&mut fig);
     let own_roots = roots.clone();
     let files = file_watch::Watch::start(wake(&ctx_slot), roots.clone());
     fig.automation_roots = roots;
@@ -719,6 +731,7 @@ fn main() -> eframe::Result {
             let native_menu = install_macos_menu(&cc.egui_ctx);
             let tablet = craft_tablet::egui::Tablet::start(&cc.egui_ctx, cc.winit_window().cloned(), craft_tablet::egui::Options::new("figcraft"));
             Ok(Box::new(App {
+                teams: offline::Controller::default(),
                 queue,
                 control,
                 ctx_slot,

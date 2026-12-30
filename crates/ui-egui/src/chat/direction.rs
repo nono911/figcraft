@@ -25,17 +25,23 @@ fn selection_label(choices: &[(&str, &str)], value: &str) -> String {
 /// user constraint. Browsing the categories never changes the current brief.
 pub(super) fn controls(ui: &mut Ui, options: &mut StudioOptions) {
     let label = match options.output {
-        StudioOutput::Both => "Canvas + React",
+        StudioOutput::Both => "Canvas + web prototype",
         StudioOutput::Native => "Canvas",
-        StudioOutput::React => "React",
+        StudioOutput::React => "Web prototype",
     };
-    ui.menu_button(format!("{} · {}", tr("Output"), tr(label)), |ui| {
-        for (target, name) in [(StudioOutput::Both, "Canvas + React"), (StudioOutput::Native, "Canvas"), (StudioOutput::React, "React")] {
-            if ui.selectable_value(&mut options.output, target, tr(name)).clicked() {
+    let output = format!("{} · {}", tr("Output"), tr(label));
+    let menu = ui.menu_button(&output, |ui| {
+        for (target, name) in
+            [(StudioOutput::Both, "Canvas + web prototype"), (StudioOutput::Native, "Canvas"), (StudioOutput::React, "Web prototype")]
+        {
+            let response = ui.selectable_value(&mut options.output, target, tr(name));
+            a11y::menu_item(&response, tr(name), "", Some(options.output == target));
+            if response.clicked() {
                 ui.close();
             }
         }
     });
+    a11y::menu_button(&menu.response, &output, a11y::menu_open(&menu.response));
     let caption = options.template.split_once('/').map_or_else(
         || tr("Template").to_owned(),
         |(cat, style)| format!("{} · {}", selection_label(&CATEGORIES, cat), selection_label(&DIRECTIONS, style)),

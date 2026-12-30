@@ -452,6 +452,8 @@ pub struct Chat {
     /// The running turn was sent in Developer Mode: its calls stay read-only to its end, whatever
     /// the window does meanwhile.
     pub(crate) turn_read_only: bool,
+    /// Studio writes its own artifacts. Canvas tools get no file access.
+    pub(crate) turn_studio: bool,
     /// The window the turn works in is in Developer Mode now (the agent's live flag).
     pub(crate) live_read_only: bool,
 }
@@ -789,7 +791,14 @@ impl Chat {
             if let Some(make) = roots.take() {
                 confined = make();
             }
-            requests.push(ControlRequest { id: json!(0), method: call.method, params, reply: tx, state, roots: confined.clone() });
+            // Only the workspace allocator needs the configured folder. The
+            // canvas agent must not save/export elsewhere via MCP, even in Auto.
+            let roots = if self.turn_studio && call.method != "agent.folders" {
+                Some(Arc::new(figcraft_engine::file_access::Roots::none()))
+            } else {
+                confined.clone()
+            };
+            requests.push(ControlRequest { id: json!(0), method: call.method, params, reply: tx, state, roots });
         }
         requests
     }
@@ -1800,7 +1809,7 @@ impl Chat {
                             opts.kit = "learnspace".into();
                         }
                         let notice = match opts.mode {
-                            StudioMode::Compare => Some("One request · 2 canvas pages and 2 local React projects. Uses several model calls."),
+                            StudioMode::Compare => Some("One request · 2 canvas pages and 2 local web prototypes. Uses several model calls."),
                             StudioMode::Benchmark => Some("Two generations · Studio Pro and Goal 13. Multiple model calls."),
                             _ => None,
                         };
@@ -2475,7 +2484,7 @@ fn studio_controls(ui: &mut Ui, chat: &mut Chat) {
         (StudioMode::DualFast, "Dual · Fast"),
         (StudioMode::Benchmark, "Pro vs 13"),
         (StudioMode::Native, "Studio · Canvas"),
-        (StudioMode::React, "Studio · React"),
+        (StudioMode::React, "Studio · Web prototype"),
         (StudioMode::FromSelection, "From selection"),
         (StudioMode::PointEdit, "Point & Edit"),
         (StudioMode::Compare, "Compare 4"),
@@ -3514,6 +3523,7 @@ fn send(app: &mut FigApp, ctx: &egui::Context) {
             (hidden, skill_names, image_names, images)
         }
     };
+    app.chat.turn_studio = options.mode != StudioMode::Standard;
     app.chat.last_sent = Some(SentRequest {
         studio: options.clone(),
         text: text.clone(),

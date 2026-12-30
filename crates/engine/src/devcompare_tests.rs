@@ -310,3 +310,44 @@ fn compare_commands_survive_junk() {
         }
     }
 }
+
+#[test]
+fn handoff_stays_with_the_original_frame_after_duplicate_and_reopen() {
+    let mut s = Session::new();
+    let sc = screen(&mut s);
+    ex(&mut s, "text.set", json!({"id": sc.title, "characters": "Draft"}));
+    ex(&mut s, "edit.delete", json!({"ids": [sc.button]}));
+    ex(&mut s, "node.set", json!({"id": sc.frame, "props": {"pluginData": {"figcraft.codePreview": "binding", "figcraft.readySource": "saved"}}}));
+    let copies = ex(&mut s, "edit.duplicate", json!({"ids": [sc.frame]}));
+    let copy = crate::params::id_of(&copies["ids"][0]).unwrap();
+
+    let bytes = figcraft_format::save_bytes(s.doc().unwrap(), None).unwrap();
+    let (doc, _) = figcraft_format::load_bytes(&bytes).unwrap();
+    let original = doc.node(sc.frame).unwrap();
+    assert_eq!(original.dev_status, DevStatus::ReadyForDev);
+    assert!(original.has_dev_change());
+    let snapshot = &doc.dev_snapshots[&sc.frame];
+    assert_eq!(snapshot.node(sc.title).unwrap().kind.text().unwrap().characters, "Welcome");
+    assert!(snapshot.node(sc.button).is_some());
+    assert!(!doc.contains(sc.button));
+    assert_eq!(doc.node(sc.title).unwrap().kind.text().unwrap().characters, "Draft");
+    let duplicate = doc.node(copy).unwrap();
+    assert!(duplicate.dev_status.is_none() && !duplicate.dev_changed && duplicate.dev_note.is_empty());
+    assert!(!doc.dev_snapshots.contains_key(&copy));
+    assert_eq!(original.plugin_data["figcraft.readySource"], "saved");
+    assert!(!duplicate.plugin_data.contains_key("figcraft.readySource"));
+    assert_eq!(duplicate.plugin_data["figcraft.designCopy"], sc.frame.0.to_string());
+}
+
+#[test]
+fn approving_updated_source_starts_a_fresh_handoff_baseline() {
+    let mut s = Session::new();
+    let sc = screen(&mut s);
+    for key in ["first", "second"] {
+        ex(&mut s, "node.set", json!({"id": sc.frame, "props": {"devStatus": "readyForDev", "pluginData": {"figcraft.readySource": key}}}));
+        assert!(!node(&s, sc.frame).has_dev_change());
+        assert!(!s.doc().unwrap().dev_snapshots.contains_key(&sc.frame));
+        ex(&mut s, "text.set", json!({"id": sc.title, "characters": key}));
+        assert_eq!(s.doc().unwrap().dev_snapshots[&sc.frame].root().unwrap().plugin_data["figcraft.readySource"], key);
+    }
+}

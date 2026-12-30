@@ -439,6 +439,7 @@ fn paste_layers(s: &mut Session, parent: NodeId, at: Option<(f64, f64)>, as_vari
         // Layers from a file of this app are copies, not the mains pasted from the design app.
         if clip.source_doc != 0 {
             doc.drop_figma_identity_in(pasted);
+            crate::devinspect::reset_copied_frames(doc, map.iter().map(|(&source, &copy)| (source, copy)));
         }
         keep_a_cropped_images_proportions(doc, pasted, into);
         out.push(pasted);

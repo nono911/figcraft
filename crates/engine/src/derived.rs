@@ -373,7 +373,11 @@ pub(crate) fn revalued_variables(now: &figcraft_doc::Variables, was: &figcraft_d
 /// hiding a section's contents don't count). A layer whose status this edit changed starts over
 /// from its contents after the edit.
 fn mark_dev_changes(doc: &mut Document, before: &Document, touched: &BTreeSet<NodeId>) {
-    let status = |d: &Document, id: NodeId| d.node(id).map(|n| n.dev_status).filter(|s| !s.is_none());
+    // Re-approving new source files starts a new baseline even if the frame stayed ready.
+    fn status(doc: &Document, id: NodeId) -> Option<(figcraft_doc::DevStatus, Option<&String>)> {
+        let n = doc.node(id)?;
+        (!n.dev_status.is_none()).then(|| (n.dev_status, n.plugin_data.get("figcraft.readySource")))
+    }
     let mut changed: BTreeSet<NodeId> = BTreeSet::new();
     for &id in touched {
         // Marked frames around it first (the cheap test).

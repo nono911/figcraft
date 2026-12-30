@@ -151,10 +151,21 @@ pub(crate) fn share_width(ui: &Ui) -> f32 {
 pub(crate) fn share_button(app: &mut FigApp, ui: &mut Ui, at: Rect) {
     let t = Tokens::get(ui.ctx());
     let label = ui.painter().layout_no_wrap(tr("Share").to_string(), semibold(11.5), t.accent_on);
-    let resp = ui.interact(at, ui.scope_id().with("share"), Sense::click()).tip(tr("Share: live session, export"));
+    let title =
+        if crate::live::team_in_bar(app) { trf("Share · {status}", &[("status", &app.ui.offline.status_label())]) } else { tr("Share").to_owned() };
+    let resp = ui.interact(at, ui.scope_id().with("share"), Sense::click()).tip(title.clone());
+    a11y::menu_button(&resp, &title, a11y::menu_open(&resp));
     ui.painter().rect_filled(at, CornerRadius::same(6), if resp.hovered() { t.accent_hover } else { t.accent });
     ui.painter().rect_stroke(at, CornerRadius::same(6), egui::Stroke::new(1.0, t.accent_edge), egui::StrokeKind::Inside);
     ui.painter().galley(at.center() - label.size() / 2.0, label, t.accent_on);
+    if resp.has_focus() && a11y::keyboard(ui.ctx()) {
+        ui.painter().rect_stroke(at.expand(2.0), 7.0, Stroke::new(1.5, t.text), egui::StrokeKind::Outside);
+    }
+    if crate::live::team_in_bar(app) && matches!(app.ui.offline.status.as_str(), "conflict" | "error") {
+        let badge = at.right_top() + vec2(-2.0, 2.0);
+        ui.painter().circle_filled(badge, 7.0, t.danger);
+        ui.painter().text(badge, egui::Align2::CENTER_CENTER, "!", semibold(10.0), crate::live::text_on(t.danger));
+    }
     crate::live::share_popover(app, &resp);
 }
 
@@ -195,7 +206,8 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
     let c = tri.center();
     ui.painter().add(egui::Shape::closed_line(vec![c + vec2(-5.0, -7.0), c + vec2(7.0, 0.0), c + vec2(-5.0, 7.0)], Stroke::new(1.4, t.icon)));
     icons::paint(ui.painter(), Rect::from_center_size(play.center() + vec2(12.0, 0.0), vec2(10.0, 10.0)), Icon::Chevron, t.icon_secondary);
-    crate::live::people_bar(app, ui, Rect::from_min_max(pos2(top.min.x + 12.0, top.min.y), pos2(play.min.x - 6.0, top.max.y)));
+    let people = Rect::from_min_max(pos2(top.min.x + 12.0, top.min.y), pos2(play.min.x - 6.0, top.max.y));
+    crate::live::people_bar(app, ui, people);
     if presp.clicked() {
         app.run("proto.present", json!({}));
     }

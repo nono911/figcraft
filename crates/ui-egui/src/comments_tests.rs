@@ -1247,3 +1247,30 @@ fn copy_for_ai_skips_resolved_threads_in_the_panel_list() {
     assert!(!text.contains("Old resolved"), "{text}");
     assert!(text.contains("comment.reply") && text.contains("comment.resolve"), "{text}");
 }
+
+#[test]
+fn a_team_member_can_be_mentioned_before_their_first_comment() {
+    let mut s = Session::new();
+    let id = add(&mut s, 100.0, 100.0, "Who can check?", "Ada");
+    let page = s.page().unwrap().to_string();
+    let mut u = Ui::new(s);
+    u.app.set_team_peers(vec![
+        json!({"peer":"bad","name":"Mira\nInvalid","page":page}),
+        json!({"peer":"one","name":"Mira Vale","page":page,"cursor":[1e99,1],"selection":[null,"invalid"]}),
+        json!({"peer":"two","name":"mira vale","page":page}),
+    ]);
+    u.run("view.set", json!({"zoom": 1, "cx": 100, "cy": 100}));
+    u.run("comment.open", json!({"id": id, "view": "keep"}));
+    u.frames(2, Vec::new);
+    u.frame(vec![Event::Text("Review @mi".into())]);
+    u.frame(vec![]);
+    assert_eq!(comments(&u)["mentions"], json!(["Mira Vale"]));
+    key(&mut u, Key::Enter, Modifiers::NONE);
+    u.frame(vec![Event::Text("please".into())]);
+    key(&mut u, Key::Enter, Modifiers::NONE);
+    u.app.set_team_peers(Vec::new());
+    assert!(!u.app.team_comment_people().contains(&"Mira Vale".to_string()));
+    let thread = u.app.session.doc().unwrap().comment(id).unwrap();
+    assert_eq!(thread.replies.last().unwrap().text, "Review @Mira Vale please");
+    assert!(thread.involves("Mira Vale"));
+}

@@ -578,6 +578,8 @@ impl Agent {
 /// Continue only a missing detached job from the original panel's saved inputs. No Canvas grant.
 /// Never resubmit a chat message, overwrite a completed project, or load a model from the job.
 pub(crate) fn recover_web(root: &Path, profile: &Path, key: &str) -> Result<(), String> {
+    let root = design_folder(root)?;
+    let root = root.as_path();
     if !matches!(key, "R13" | "R14" | "CanvasRating") {
         return Err("Unknown recovery stage".into());
     }

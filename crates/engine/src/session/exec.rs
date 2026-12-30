@@ -499,6 +499,13 @@ impl Session {
     fn check_live_access(&self, id: &str, before: &Option<(Arc<Document>, Vec<NodeId>, NodeId, u64)>) -> Result<()> {
         let Some((bdoc, _, _, uid)) = before else { return Ok(()) };
         let Some(ds) = self.docs.iter().find(|d| d.uid == *uid) else { return Ok(()) };
+        if ds.team_access == Some(crate::live::Access::Comment) && !Arc::ptr_eq(&ds.doc, bdoc) && !self.live_shared() {
+            let mut candidate = (**bdoc).clone();
+            candidate.comments.clone_from(&ds.doc.comments);
+            if candidate == *ds.doc {
+                return Ok(());
+            }
+        }
         match self.live_read_only(*uid) {
             Some(why) if !Arc::ptr_eq(&ds.doc, bdoc) && !self.live_comment_edit(*uid, &ds.doc) => {
                 Err(EngineError::Disabled(id.to_string(), why.into()))

@@ -62,6 +62,10 @@ fn viewport_size(data: &Value) -> [u64; 2] {
 }
 
 impl Designer {
+    pub(super) fn live_repository() -> Self {
+        Self { dev_mode: true, ..Self::default() }
+    }
+
     pub(super) fn dirty(&self) -> bool {
         self.draft.dirty() || self.canvas.dragging() || self.canvas.editing_text()
     }

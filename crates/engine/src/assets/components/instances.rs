@@ -82,7 +82,11 @@ pub fn copy_in_file(doc: &mut Document, id: NodeId, parent: NodeId, index: Optio
     let n = doc.get(id)?;
     let in_set = doc.node(parent).is_some_and(|p| matches!(p.kind, NodeKind::ComponentSet { .. }));
     if !matches!(n.kind, NodeKind::Component { .. }) || in_set {
-        return doc.duplicate_into(id, parent, index);
+        let originals = doc.subtree(id);
+        let copy = doc.duplicate_into(id, parent, index)?;
+        let copies = originals.into_iter().zip(doc.subtree(copy));
+        crate::devinspect::reset_copied_frames(doc, copies);
+        return Ok(copy);
     }
     let transform = n.transform;
     let instance = create_instance_at(doc, id, parent, 0.0, 0.0, index)?;

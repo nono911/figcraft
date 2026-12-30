@@ -779,7 +779,7 @@ pub fn plugins_section(app: &mut FigApp, ui: &mut Ui) {
 
 /// The handoff status of the selected frames or sections (nothing for other layers).
 pub fn status(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
-    if sel.is_empty() || !sel.iter().all(|i| crate::section_panel::has_status(doc, *i)) {
+    if !crate::section_panel::shows_status(doc, sel) {
         return;
     }
     widgets::separator(ui);
@@ -787,6 +787,10 @@ pub fn status(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
     let w = ui.available_width() - PAD * 2.0;
     row(ui, 32.0, |ui| crate::section_panel::status_dropdown(app, ui, doc, sel, w));
     if let [id] = sel {
+        #[cfg(target_os = "macos")]
+        if doc.node(*id).is_some_and(|n| matches!(n.kind, figcraft_doc::NodeKind::Frame) && !n.dev_status.is_none()) {
+            crate::code_preview::handoff_files(app, ui, *id);
+        }
         let changed = doc.node(*id).is_some_and(|n| n.has_dev_change());
         let ds = app.session.ds().ok();
         let focused = ds.and_then(figcraft_engine::DocState::focused) == Some(*id);

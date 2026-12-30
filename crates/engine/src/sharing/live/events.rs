@@ -730,6 +730,9 @@ impl Session {
         if self.restore.unreachable(uid).is_some() {
             return Some(crate::restore::UNREACHABLE);
         }
+        if let Some(reason) = self.docs.iter().find(|ds| ds.uid == uid).and_then(|ds| ds.team_access).and_then(limited_by) {
+            return Some(reason);
+        }
         let live = self.live.doc(uid)?;
         match &live.client {
             Some(c) => limited_by(c.access()),

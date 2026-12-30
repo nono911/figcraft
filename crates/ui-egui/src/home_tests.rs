@@ -1094,3 +1094,18 @@ fn a_discarded_pass_does_not_reopen_a_second_tab_on_the_home_screen() {
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(opened, 0, "the missing file is reported; the one closed before it waits for the next press");
 }
+
+#[test]
+fn shared_project_opens_its_local_copy_from_home() {
+    let dir = Temp::new();
+    let path = dir.path("Project.figcraft").to_string_lossy().into_owned();
+    Session::new().execute("file.saveAs", &json!({"path": path})).unwrap();
+    let mut u = first_run();
+    u.app.ui.home = true;
+    u.app.ui.offline.shared.push(("Spring campaign".into(), path.clone()));
+    let s = settle(&mut u);
+    assert!(has_text(&s, "Shared Projects") && has_text(&s, "Available offline"));
+    click(&mut u, text_center(&s, "Spring campaign"));
+    assert!(!u.app.ui.home);
+    assert_eq!(u.app.session.docs[0].path.as_deref(), Some(path.as_str()));
+}

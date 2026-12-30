@@ -642,9 +642,25 @@ fn follow_frame(painter: &egui::Painter, canvas: Rect, name: &str, fill: Color32
 const AVATAR_R: f32 = 12.0;
 const AVATAR_STEP: f32 = 20.0;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod team_bar_tests;
+
+pub(crate) fn team_in_bar(app: &FigApp) -> bool {
+    cfg!(not(target_arch = "wasm32"))
+        && app.ui.offline.active()
+        && !app.session.live().status.active()
+        && app.session.ds().is_ok_and(|d| d.branch_of.is_none() && d.preview.is_none())
+}
+
+fn team_label(name: &str, online: bool) -> String {
+    let status = if online { tr("Online") } else { tr("Offline") };
+    trf("{name} · {status}", &[("name", &name), ("status", &status)])
+}
+
 /// How wide an `area` [`people_bar`] needs for you, `others` more people, the agent while it is
 /// at work and the people menu's chevron.
 pub fn people_width(app: &FigApp, ctx: &egui::Context, others: usize) -> f32 {
+    let others = if team_in_bar(app) { (others + app.team_people().len()).min(5) } else { others };
     let avatars = others + usize::from(agent::shown(app, ctx).is_some());
     // Yours 2 in, a step to each next one, the chevron (16 wide) 10 past the last; 2 to spare.
     2.0 * AVATAR_R + 22.0 + AVATAR_STEP * avatars as f32
@@ -670,12 +686,24 @@ pub fn people_bar(app: &mut FigApp, ui: &mut Ui, area: Rect) {
     let can_remove = figcraft_engine::live::can_remove_people(&app.session);
     let mut remove = None;
     let agent = agent::shown(app, ui.ctx()).map(|p| p.name.clone());
-    // Room for the avatars after yours (and the agent's) and the chevron.
-    let fit = (((area.width() - 2.0 * R - 18.0 - STEP * f32::from(u8::from(agent.is_some()))) / STEP).floor() as usize).max(1);
-    let (show, more) = if peers.len() > fit { (fit - 1, peers.len() - (fit - 1)) } else { (peers.len(), 0) };
+    let team = if team_in_bar(app) { app.team_people() } else { Vec::new() };
+    // Keep the chevron and the agent clear of the next toolbar control. When
+    // space is tight outside a live session, your own row stays in the menu.
+    let total = peers.len() + team.len();
+    let slots = ((area.width() - 2.0 * R - 18.0) / STEP).floor() as usize;
+    let slots = slots.saturating_sub(usize::from(agent.is_some())).max(usize::from(team.is_empty()));
+    let hide_me = !team.is_empty() && !live.status.active() && total > slots;
+    let fit = slots + usize::from(hide_me);
+    // If live peers fill the row exactly, preserve their follow buttons.
+    // The team is still listed under the chevron.
+    let (show, more) = if total > fit && peers.len() != fit && fit > 0 { (fit - 1, total - (fit - 1)) } else { (total.min(fit), 0) };
     let mut x = area.min.x + R + 2.0;
     let ring = |ui: &Ui, c: Pos2| ui.painter().circle_stroke(c, R + 1.0, Stroke::new(2.0, t.panel));
-    avatar(ui.painter(), pos2(x, cy), R, &me_name, me_fill);
+    if hide_me {
+        x -= STEP;
+    } else {
+        avatar(ui.painter(), pos2(x, cy), R, &me_name, me_fill);
+    }
     // Your avatar's menu: spotlight.
     let mut spotlight = false;
     if in_session {
@@ -716,6 +744,26 @@ pub fn people_bar(app: &mut FigApp, ui: &mut Ui, area: Rect) {
             });
         }
     }
+    for (index, (name, online, _)) in team.iter().take(show.saturating_sub(peers.len())).enumerate() {
+        x += STEP;
+        let c = pos2(x, cy);
+        ring(ui, c);
+        let fill = crate::theme::under_white(&t, crate::comments::author_color(name));
+        avatar(ui.painter(), c, R, name, fill);
+        // Solid when online, hollow when offline. Keep the mark on the
+        // leading edge so the next overlapping avatar cannot cover it.
+        let badge = c + vec2(-7.0, 8.0);
+        ui.painter().circle_filled(badge, 5.5, t.panel);
+        if *online {
+            ui.painter().circle_filled(badge, 4.0, crate::theme::text_ink(t.success, t.panel));
+        } else {
+            ui.painter().circle_stroke(badge, 3.0, Stroke::new(2.0, t.text_secondary));
+        }
+        let label = team_label(name, *online);
+        let resp = ui.interact(Rect::from_center_size(c, vec2(STEP, 2.0 * R)), ui.scope_id().with(("team-avatar", index)), Sense::hover());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, label.clone()));
+        resp.on_hover_text(label);
+    }
     if more > 0 {
         x += STEP;
         let c = pos2(x, cy);
@@ -729,13 +777,17 @@ pub fn people_bar(app: &mut FigApp, ui: &mut Ui, area: Rect) {
         follow_agent = agent::avatar(ui, pos2(x, cy), R, name, app.session.agent_following());
     }
     let chev = Rect::from_center_size(pos2(x + R + 10.0, cy), vec2(16.0, 24.0));
-    let cresp = ui.interact(chev, ui.scope_id().with("live_people"), Sense::click());
+    let mut target = chev;
+    if more > 0 && agent.is_none() && !team.is_empty() {
+        target.min.x = x - STEP / 2.0;
+    }
+    let cresp = ui.interact(target, ui.scope_id().with("live_people"), Sense::click());
     a11y::menu_button(&cresp, tr("People in this file"), a11y::menu_open(&cresp));
     if cresp.hovered() {
         ui.painter().rect_filled(chev, CornerRadius::same(4), t.hover);
     }
     icons::paint(ui.painter(), Rect::from_center_size(chev.center(), vec2(10.0, 10.0)), Icon::Chevron, t.icon_secondary);
-    clicked = people_menu(app, &cresp, (&me_name, me_fill), &peers, follow).or(clicked);
+    clicked = people_menu(app, &cresp, (&me_name, me_fill), &peers, follow, &team).or(clicked);
     if let Some(id) = clicked {
         let params = if follow == Some(id) { json!({}) } else { json!({"client": id}) };
         app.run("collab.follow", params);
@@ -759,6 +811,7 @@ fn people_menu(
     (me_name, me_fill): (&str, Color32),
     peers: &[(u32, String, Color32)],
     follow: Option<u32>,
+    team: &[(String, bool, String)],
 ) -> Option<u32> {
     let t = Tokens::get(&cresp.ctx);
     let mut clicked = None;
@@ -775,10 +828,18 @@ fn people_menu(
                 ui.close();
             }
         }
-        if peers.is_empty() {
+        if !team.is_empty() {
+            ui.separator();
+            egui::ScrollArea::vertical().max_height(ui.ctx().content_rect().height() * 0.5).show(ui, |ui| {
+                ui.set_max_width(220.0);
+                for (name, online, _) in team {
+                    ui.add(egui::Label::new(team_label(name, *online)).wrap());
+                }
+            });
+        } else if peers.is_empty() {
             widgets::label(
                 ui,
-                if app.session.live().status.active() { tr("Nobody else is here yet") } else { tr("Not in a live session") },
+                if app.session.live().status.active() || team_in_bar(app) { tr("Nobody else is here yet") } else { tr("Not in a live session") },
                 t.text_secondary,
             );
         }
@@ -786,18 +847,43 @@ fn people_menu(
     clicked
 }
 
-/// The Share button's popover: the live session (start, invite link, stop or leave) and export.
+/// One Share entry. Desktop documents start with an invitation. The existing
+/// live controls stay in settings, or take priority for an active session.
 pub fn share_popover(app: &mut FigApp, anchor: &egui::Response) {
-    menu_popup(anchor).width(300.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+    let settings_id = anchor.id.with("live-settings");
+    if anchor.clicked() || !a11y::menu_open(anchor) {
+        anchor.ctx.data_mut(|d| d.remove::<bool>(settings_id));
+        app.ui.offline.panel = Default::default();
+    }
+    let desktop = cfg!(not(target_arch = "wasm32"))
+        && app.session.live.can_host()
+        && app.session.ds().is_ok_and(|d| d.branch_of.is_none() && d.preview.is_none())
+        && app.ui.view_only.is_none();
+    let width = if desktop { 332.0 } else { 300.0 };
+    menu_popup(anchor).width(width).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         let t = Tokens::get(ui.ctx());
         ui.spacing_mut().item_spacing.y = 6.0;
-        ui.set_max_width(300.0);
+        ui.set_max_width(width);
         // Menus lay out justified and don't wrap: the session's notes wrap, left-aligned, within
         // the popover's width.
         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
             ui.add_space(4.0);
             let status = app.session.live().status.clone();
+            if desktop && !status.active() {
+                let settings = ui.data(|d| d.get_temp::<bool>(settings_id)).unwrap_or(status != Status::Off);
+                if !settings || app.ui.offline.active() {
+                    if crate::offline_ui::share_project(app, ui, &t) {
+                        ui.data_mut(|d| d.insert_temp(settings_id, true));
+                    }
+                    return;
+                }
+                if widgets::button(ui, tr("Back to project"), false, true).clicked() {
+                    ui.data_mut(|d| d.insert_temp(settings_id, false));
+                }
+            } else if desktop {
+                ui.data_mut(|d| d.insert_temp(settings_id, true));
+            }
             let role = app.session.live().role();
             let others = app.session.live().peers.len();
             let published = app.session.live().published.is_some();

@@ -529,6 +529,8 @@ fn share_popover_and_join_dialog() {
     let shapes = h.frames(3);
     let share = text_center(&shapes, "Share");
     h.click(share);
+    let landing = h.frames(3);
+    h.click(text_center(&landing, "Sharing settings"));
     let shapes = h.frames(2);
     for t in ["Share this file", "Online", "Local network", "Start sharing", "Join with a code", "Export…"] {
         assert!(has_text(&shapes, t), "the popover shows {t:?}");
@@ -548,4 +550,38 @@ fn share_popover_and_join_dialog() {
     h.click(text_center(&shapes, "Cancel"));
     h.frames(1);
     assert!(h.app.ui.live.join.is_none());
+}
+
+#[test]
+fn local_team_presence_tracks_the_canvas_and_is_scoped_to_the_document() {
+    let (mut h, rect) = Harness::new();
+    h.frames(3);
+    h.app.session.execute("select.set", &json!({"ids":[rect.to_string()]})).unwrap();
+    let center = h.app.canvas.rect.center();
+    h.frame(vec![Event::PointerMoved(center)]);
+    let mut peer = h.app.team_presence();
+    assert_eq!(peer["selection"], json!([rect.to_string()]));
+    let cursor = peer["cursor"].as_array().unwrap();
+    assert!(h.app.to_screen(cursor[0].as_f64().unwrap(), cursor[1].as_f64().unwrap()).distance(center) < 1.0);
+    peer["peer"] = json!("peer-1");
+    peer["name"] = json!("Mira Vale");
+    h.app.session.execute("select.set", &json!({"ids":[]})).unwrap();
+    let fill = crate::theme::under_white(&crate::theme::Tokens::get(&h.ctx), crate::comments::author_color("Mira Vale"));
+    h.app.set_team_peers(vec![peer.clone()]);
+    let shapes = h.frames(2);
+    assert!(has_text(&shapes, "Mira Vale") && has_text(&shapes, "MV"));
+    assert!(filled(&shapes, fill) > 0 && outlined(&shapes, fill) > 0);
+
+    let mut elsewhere = peer.clone();
+    elsewhere["page"] = json!("9999999");
+    h.app.set_team_peers(vec![elsewhere]);
+    let shapes = h.frames(2);
+    assert!(!has_text(&shapes, "Mira Vale") && has_text(&shapes, "MV"));
+    assert_eq!(outlined(&shapes, fill), 0);
+
+    h.app.set_team_peers(vec![peer]);
+    h.app.session.execute("file.new", &json!({})).unwrap();
+    assert!(h.app.team_presence()["cursor"].is_null());
+    assert!(h.app.team_comment_people().is_empty());
+    assert!(!has_text(&h.frames(2), "MV"));
 }

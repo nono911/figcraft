@@ -439,3 +439,29 @@ fn the_annotation_button_shows_in_developer_mode_and_chooses_the_tool() {
     }
     assert_eq!(button(&mut u).unwrap().toggled(), Some(egui::accesskit::Toggled::False));
 }
+
+#[test]
+fn design_handoff_updates_only_the_selected_frame() {
+    use egui::accesskit::Toggled;
+    use figcraft_doc::DevStatus;
+    let mut s = Session::new();
+    let mut frame = |x| id(&s.execute("frame.create", &json!({"x": x, "y": 0, "width": 200, "height": 200})).unwrap());
+    let (a, b) = (frame(0), frame(300));
+    s.execute("select.set", &json!({"ids": [a]})).unwrap();
+    let mut u = crate::layers_drag_tests::Ui::new(s);
+    u.app.ui.right_tab = crate::RightTab::Design;
+    u.ctx.enable_accesskit();
+    let ready =
+        |u: &mut crate::layers_drag_tests::Ui| tree(u).into_iter().find(|n| n.role() == Role::Button && n.label() == Some("Ready for Dev")).unwrap();
+    let button = ready(&mut u);
+    assert_eq!(button.toggled(), Some(Toggled::False));
+    click(&mut u, centre(&button));
+    let button = ready(&mut u);
+    assert_eq!(button.toggled(), Some(Toggled::True));
+    let doc = u.app.session.doc().unwrap();
+    assert_eq!(doc.node(a).unwrap().dev_status, DevStatus::ReadyForDev);
+    assert_eq!(doc.node(b).unwrap().dev_status, DevStatus::None);
+    let design = tree(&mut u).into_iter().find(|n| n.label() == Some("Design") && centre(n).y == centre(&button).y).unwrap();
+    click(&mut u, centre(&design));
+    assert_eq!(u.app.session.doc().unwrap().node(a).unwrap().dev_status, DevStatus::None);
+}

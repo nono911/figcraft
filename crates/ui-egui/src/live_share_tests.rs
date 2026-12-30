@@ -171,6 +171,8 @@ fn harness() -> (Harness, Shared) {
 fn open(h: &mut Harness) -> Vec<Shape> {
     let shapes = h.frames(1);
     h.click(text_center(&shapes, "Share"));
+    let landing = h.frames(3);
+    h.click(text_center(&landing, "Sharing settings"));
     h.frames(2)
 }
 

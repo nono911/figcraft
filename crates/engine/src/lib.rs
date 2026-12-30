@@ -26,6 +26,7 @@ pub mod guard;
 pub mod icons;
 pub mod keymap;
 pub mod measure;
+pub mod offline_merge;
 pub mod projects;
 pub mod proto_run;
 pub mod restore;

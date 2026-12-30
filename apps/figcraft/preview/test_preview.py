@@ -75,6 +75,22 @@ class PreviewTest(unittest.TestCase):
         (self.root / ".figcraft-code-preview-boards.json").write_text(json.dumps(boards))
         (self.root / ".figcraft-code-preview-files.json").write_text(json.dumps([*boards, *resources]))
 
+    def test_draft_copy_in_an_open_project_only_grants_a_generated_board(self):
+        self.write_board("<h1>Original</h1>")
+        self.write_manifests({MOBILE: [390, 844]})
+        self.assertTrue(self.open()["ok"])
+        name = "DesignCopy9_123.dc.html"
+        (self.root / name).write_text("<h1>Draft</h1>")
+        extra = self.root / ".figcraft-design-boards.json"
+        extra.write_text(json.dumps({name: [390, 844]}))
+        reply = self.call("open", root=str(self.root), file=name)
+        self.assertTrue(reply["ok"], reply.get("error"))
+        self.assertEqual(reply["file"], name)
+        extra.write_text(json.dumps({"../private.html": [390, 844]}))
+        reply = self.call("open", root=str(self.root), file="DesignCopy8_123.dc.html")
+        self.assertFalse(reply["ok"])
+        self.assertTrue(self.open()["ok"])
+
     def test_text_clipboard_scroll_and_reload(self):
         self.write_board(
             "<input id=field value=old>"

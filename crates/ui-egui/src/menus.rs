@@ -50,6 +50,7 @@ pub const UI_COMMANDS: &[&str] = &[
     "file.openReact",
     #[cfg(target_os = "macos")]
     "file.migrateDesign",
+    #[cfg(target_os = "macos")]
     "file.openLiveRepository",
     "file.placeImage",
     "file.save",
@@ -610,6 +611,10 @@ fn menu_level(app: &mut FigApp, ui: &mut Ui, prefix: &str) -> bool {
                 continue;
             }
             if platform_hides(m.id) {
+                continue;
+            }
+            #[cfg(target_os = "macos")]
+            if m.id == "file.openLiveRepository" && !crate::code_preview::studio::repository_allowed(app) {
                 continue;
             }
             last_sep = false;

@@ -197,6 +197,12 @@ pub(crate) fn palette_sections(app: &FigApp, q: &str, tab: PaletteTab) -> Vec<(S
             let mut out = vec![(tr("Layers").to_string(), layer_row(app, q).into_iter().collect())];
             out.push((tr("Recents").to_string(), recents));
             out.extend(command_sections(q));
+            #[cfg(target_os = "macos")]
+            if !crate::code_preview::studio::repository_allowed(app) {
+                for (_, rows) in &mut out {
+                    rows.retain(|row| row.key != "command:file.openLiveRepository");
+                }
+            }
             out
         }
         PaletteTab::Assets => asset_sections(app, q),

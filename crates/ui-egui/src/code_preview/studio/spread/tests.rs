@@ -45,10 +45,11 @@ fn native_double_click_renders_every_linked_board() {
     let original = project_files(&root);
     let mut ui = Ui::new(figcraft_engine::Session::empty());
     ui.ctx.enable_accesskit();
+    ui.app.set_design_folder(root.parent().unwrap().to_owned());
     ui.app.services = Box::new(LocalPicker(root));
     crate::menus::invoke(&mut ui.app, "file.openReact");
     ui.app.poll_dialog(&ui.ctx);
-    assert_eq!(ui.app.ui.code_preview.sources.len(), 1, "{:?}", ui.app.ui.last_error);
+    assert_eq!(ui.app.ui.code_preview.sources.roots.len(), 1, "{:?}", ui.app.ui.last_error);
     ui.frame_raw(egui::RawInput { max_texture_side: Some(8192), ..Default::default() });
     let boards: Vec<(NodeId, NodeId)> = {
         let doc = ui.app.session.doc().unwrap();
@@ -125,7 +126,7 @@ fn native_double_click_renders_every_linked_board() {
         ui.frame(vec![Event::PointerGone]);
         println!("{}/{} native double-click, renderer and accessible canvas: {name}", index + 1, boards.len());
     }
-    let root = ui.app.ui.code_preview.sources.values().next().unwrap();
+    let root = ui.app.ui.code_preview.sources.roots.values().next().unwrap();
     assert!(project_files(root) == original, "selection changed project files");
 }
 
@@ -235,6 +236,7 @@ fn inline_edit_and_move_across_frames() {
     let original = project_files(&root);
     let mut ui = Ui::new(figcraft_engine::Session::empty());
     ui.ctx.enable_accesskit();
+    ui.app.set_design_folder(root.parent().unwrap().to_owned());
     ui.app.services = Box::new(LocalPicker(root.clone()));
     crate::menus::invoke(&mut ui.app, "file.openReact");
     ui.app.poll_dialog(&ui.ctx);
@@ -337,6 +339,7 @@ fn sharp_project_zoom_matrix() {
     let original = project_files(&root);
     let mut ui = Ui::new(figcraft_engine::Session::empty());
     ui.screen = vec2(1090., 700.);
+    ui.app.set_design_folder(root.parent().unwrap().to_owned());
     ui.app.services = Box::new(LocalPicker(root.clone()));
     crate::menus::invoke(&mut ui.app, "file.openReact");
     ui.app.poll_dialog(&ui.ctx);
@@ -422,6 +425,7 @@ fn sharp_shared_definition_uses_its_own_tiles() {
     let original = project_files(&root);
     let mut ui = Ui::new(figcraft_engine::Session::empty());
     ui.ctx.enable_accesskit();
+    ui.app.set_design_folder(root.parent().unwrap().to_owned());
     ui.app.services = Box::new(LocalPicker(root.clone()));
     crate::menus::invoke(&mut ui.app, "file.openReact");
     ui.app.poll_dialog(&ui.ctx);

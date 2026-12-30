@@ -233,6 +233,8 @@ pub struct DocState {
     /// Vector edit mode: the vector being edited, its selected points and the edit tool.
     pub vector_edit: Option<vectoredit::VectorEdit>,
     pub uid: u64,
+    /// Granted by an authenticated offline team, scoped to this local tab.
+    pub team_access: Option<crate::live::Access>,
     /// The file's version history, oldest first (saved in the `.figcraft` file; not undoable).
     pub versions: Vec<figcraft_format::Version>,
     /// The file's branches (saved in the `.figcraft` file; not undoable).
@@ -354,6 +356,7 @@ impl DocState {
             text_edit: None,
             hover: None,
             vector_edit: None,
+            team_access: None,
             uid: NEXT_UID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             versions: Vec::new(),
             branches: Vec::new(),

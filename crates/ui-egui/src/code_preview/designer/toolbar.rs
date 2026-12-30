@@ -190,7 +190,8 @@ impl Designer {
         } else {
             "Source unavailable"
         };
-        (name.to_owned(), detail, status)
+        let title = if repository { format!("{} · {name}", tr("Live source")) } else { name.to_owned() };
+        (title, detail, status)
     }
 
     fn toolbar_right(
@@ -232,7 +233,9 @@ impl Designer {
         let dev = icons::button(&mut right, Icon::Code, 30.0, self.dev_mode, tr("Developer Mode"));
         crate::a11y::toggle(&dev, tr("Developer Mode"), self.dev_mode);
         if dev.clicked() {
-            if !clean || busy {
+            if repository {
+                self.notice = Some("Close the live repository to leave Developer Mode.");
+            } else if !clean || busy {
                 self.notice = Some("Finish editing before switching modes.");
             } else {
                 self.dev_mode = !self.dev_mode;

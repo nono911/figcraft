@@ -203,6 +203,41 @@ impl Draft<'_> {
         Ok(usage)
     }
 }
+/// Detect normal checkouts and linked worktrees (whose .git is a file).
+/// Resolve aliases before walking ancestors. An unreadable marker is not proof
+/// that a destination is safe.
+fn design_folder(path: &Path) -> Result<PathBuf, String> {
+    let resolved = path.canonicalize().map_err(|e| e.to_string())?;
+    for dir in resolved.ancestors() {
+        match fs::symlink_metadata(dir.join(".git")) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("Could not check the design folder. {e}")),
+            Ok(_) => return Err("Studio keeps mockups separate from project code. Choose an agent write folder outside the repository.".into()),
+        }
+    }
+    Ok(resolved)
+}
+
+fn new_workspace(folder: &serde_json::Value, profile: &Path) -> Result<PathBuf, String> {
+    let parent = match folder["confined"].as_bool() {
+        Some(true) => Path::new(folder["write_folder"].as_str().filter(|s| !s.is_empty()).ok_or("Choose an agent write folder first.")?),
+        Some(false) => profile,
+        None => return Err("Could not verify the agent write folder.".into()),
+    };
+    let designs = design_folder(parent)?.join("FigCraft Designs");
+    match fs::create_dir(&designs) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e.to_string()),
+        Ok(()) => {}
+    }
+    if design_folder(&designs)? != designs {
+        return Err("The design folder must be a direct folder inside the agent write folder.".into());
+    }
+    let root = designs.join(format!("Studio-{}", now_id()));
+    fs::create_dir(&root).map_err(|e| e.to_string())?;
+    Ok(root)
+}
+
 impl Agent {
     fn add_studio_usage(&mut self, usage: Usage) {
         self.usage.input = self.usage.input.saturating_add(usage.input);
@@ -288,14 +323,7 @@ impl Agent {
 
         let program = craft_agent::cli::locate(craft_agent::CliKind::Codex).ok_or("Install Codex first.")?;
         let folder = self.backend.agent_folders()?;
-        let parent = if folder["confined"] == true {
-            PathBuf::from(folder["write_folder"].as_str().ok_or("Choose an agent write folder first.")?)
-        } else {
-            workdir
-        };
-        fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
-        let root = parent.join(format!("Studio-{}", now_id()));
-        fs::create_dir(&root).map_err(|e| e.to_string())?;
+        let root = new_workspace(&folder, profile)?;
         let draft = Draft { root: &root, program: &program, cancel, sink: &sink };
         let started = std::time::Instant::now();
         save(&root, "request.txt", text)?;
@@ -403,6 +431,40 @@ pub(crate) use pro::recover_web;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn designs_stay_inside_the_granted_folder_and_outside_checkouts() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path();
+        let write = base.join("write");
+        fs::create_dir_all(&write).unwrap();
+        let folders = json!({"confined":true,"write_folder":write});
+        let first = new_workspace(&folders, base).unwrap();
+        let second = new_workspace(&folders, base).unwrap();
+        assert_ne!(first, second);
+        assert!(first.starts_with(write.canonicalize().unwrap().join("FigCraft Designs")));
+        assert!(new_workspace(&json!({"confined":true}), base).is_err());
+        assert!(!base.join("FigCraft Designs").exists());
+        fs::create_dir(first.parent().unwrap().join(".git")).unwrap();
+        assert!(new_workspace(&folders, base).is_err());
+        fs::remove_dir(first.parent().unwrap().join(".git")).unwrap();
+        fs::write(base.join(".git"), "gitdir: elsewhere").unwrap();
+        assert!(new_workspace(&folders, base).is_err());
+        assert_eq!(fs::read_dir(first.parent().unwrap()).unwrap().count(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_design_folder_link_cannot_redirect_output() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path();
+        let write = base.join("write");
+        fs::create_dir_all(&write).unwrap();
+        std::os::unix::fs::symlink(base, write.join("FigCraft Designs")).unwrap();
+        assert!(new_workspace(&json!({"confined":true,"write_folder":write}), base).is_err());
+        assert_eq!(fs::read_dir(base).unwrap().count(), 1);
+    }
+
     #[cfg(unix)]
     #[test]
     fn detached_retry_replaces_partial_text_and_stops_after_two_attempts() {

@@ -329,6 +329,7 @@ fn search_results(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
     heading(ui, t, tr("Search results"));
     let query = app.ui.home_view.file_query.trim().to_lowercase();
     let mut count = open_files(app, ui, t, &query);
+    count += shared_projects(app, ui, t, &query);
     count += crate::home_recents::section(app, ui, t, &query);
     count += crate::home_projects::search(app, ui, t, &query);
 
@@ -446,6 +447,7 @@ fn recents(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
         crate::live::join_row(app, ui, 260.0);
     });
     opened_join(app);
+    shared_projects(app, ui, t, "");
     if !app.session.prefs.getting_started_dismissed {
         ui.add_space(28.0);
         getting_started(app, ui, t);
@@ -463,6 +465,61 @@ fn recents(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
         return;
     }
     crate::home_recents::section(app, ui, t, "");
+}
+
+fn shared_projects(app: &mut FigApp, ui: &mut Ui, t: &Tokens, query: &str) -> usize {
+    if app.offline_restricted() {
+        return 0;
+    }
+    let mut count = 0;
+    let mut chosen = None;
+    for (name, path) in &app.ui.offline.shared {
+        if !query.is_empty() && !file_matches(name, path, query) {
+            continue;
+        }
+        if count == 0 {
+            subheading(ui, t, tr("Shared Projects"));
+        }
+        count += 1;
+        let row = FileRow {
+            mark: Some((Icon::LiveShared, crate::theme::accent_over(t, t.panel))),
+            name,
+            ink: t.text,
+            detail: path,
+            detail_size: 11.0,
+            detail_ink: t.text_secondary,
+        };
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().min(640.0), 36.0), Sense::hover());
+        let response = ui.interact(rect, ui.scope_id().with(("shared", path)), Sense::click()).on_hover_text(path);
+        let badge = tr("Available offline");
+        a11y::button(&response, &format!("{name} · {badge} · {path}"));
+        let mut file = rect;
+        let ink = crate::theme::text_ink(t.text, t.selected_row);
+        let label = ui.painter().layout_no_wrap(badge.to_owned(), regular(11.0), ink);
+        let size = label.size() + vec2(16.0, 6.0);
+        if size.x + 110.0 <= rect.width() {
+            let rtl = crate::i18n::right_to_left();
+            let x = if rtl {
+                file.min.x += size.x + 8.0;
+                file.min.x - size.x / 2.0
+            } else {
+                file.max.x -= size.x + 8.0;
+                file.max.x + size.x / 2.0
+            };
+            let center = pos2(x, rect.center().y);
+            ui.painter().rect_filled(Rect::from_center_size(center, size), 10, t.selected_row);
+            ui.painter().galley(center - label.size() / 2.0, label, ink);
+        }
+        file_row(ui, t, file, &response, &row);
+        focus_ring(ui, t, rect, &response, 5);
+        if response.clicked() {
+            chosen = Some(path.clone());
+        }
+    }
+    if let Some(path) = chosen {
+        home_recents::apply(app, home_recents::Action::Open(path), "recents");
+    }
+    count
 }
 
 /// List each open file matching by name, path or design text across all pages once.

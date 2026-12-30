@@ -82,6 +82,8 @@ fn the_share_popover_is_the_session_of_the_tab_in_front() {
     // Start a session for the first file from its Share popover.
     let shapes = h.frames(1);
     h.click(text_center(&shapes, "Share"));
+    let landing = h.frames(3);
+    h.click(text_center(&landing, "Sharing settings"));
     let shapes = h.frames(2);
     assert!(has_text(&shapes, "Share this file"));
     let shapes = start_sharing(&mut h, &shapes);

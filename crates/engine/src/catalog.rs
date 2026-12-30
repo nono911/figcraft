@@ -36,9 +36,9 @@ pub static MENU: &[MenuItem] = &[
     #[cfg(target_os = "macos")]
     m!("File", "Import code preview…", "file.importCodePreview"),
     #[cfg(target_os = "macos")]
-    m!("File", "Import ZIP as editable React…", "file.convertReact"),
+    m!("File", "Import ZIP as editable design…", "file.convertReact"),
     #[cfg(target_os = "macos")]
-    m!("File", "Open React project…", "file.openReact"),
+    m!("File", "Open linked design…", "file.openReact"),
     #[cfg(target_os = "macos")]
     m!("File", "Open live repository…", "file.openLiveRepository"),
     m!("File", "Place image…", "file.placeImage"),

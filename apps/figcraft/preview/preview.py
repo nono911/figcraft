@@ -38,6 +38,7 @@ MAX_PIXELS = 8 * 1024 * 1024
 TIMEOUT_MS = 5000
 FILE_MANIFEST = ".figcraft-code-preview-files.json"
 BOARD_MANIFEST = ".figcraft-code-preview-boards.json"
+DESIGN_BOARDS = ".figcraft-design-boards.json"
 MAX_FILES = 4096
 MAX_BATCH = 100
 
@@ -343,6 +344,16 @@ class Sources:
                 or not all(self.safe_name(name) for name in files)
                 or len(set(files)) != len(files) or not isinstance(boards, dict) or not boards):
             raise ValueError("Invalid imported source permissions")
+        # Only generated draft pages may extend the original permissions.
+        # Never grant access to additional scripts, assets or nested paths.
+        if self.marker_exists(DESIGN_BOARDS):
+            extra = json.loads(self.read_regular(DESIGN_BOARDS))
+            if (not isinstance(extra, dict) or len(files) + len(extra) > MAX_FILES
+                    or any(not re.fullmatch(r"DesignCopy[0-9]+_[0-9]+[.]dc[.]html", name)
+                           or name in boards for name in extra)):
+                raise ValueError("Invalid design copy manifest")
+            files.extend(extra)
+            boards.update(extra)
         self.files = set(files)
         self.boards = boards
         if set(boards) != {name for name in files if name.endswith(".html") and "/" not in name and not name.startswith(".")}:
@@ -586,6 +597,8 @@ class Preview:
                 self.sources.close()
             self.sources = sources
         file = req.get("file")
+        if isinstance(file, str) and file not in self.sources.boards and file.startswith("DesignCopy"):
+            self.sources.load_manifests()
         if file not in self.sources.boards:
             raise ValueError("Board is outside imported source permissions")
         self.file = file

@@ -66,7 +66,7 @@ pub(crate) fn open_at(app: &mut FigApp, ctx: &Context, point: Pos2) -> bool {
     let Some(link) = binding(app, id) else { return false };
     let source = Active::new(link).source;
     let pick = Some((at, true));
-    if let Some(root) = app.ui.code_preview.sources.get(&source) {
+    if let Some(root) = app.preview_root(&source) {
         if !react_project(root) {
             return false;
         }
@@ -92,7 +92,7 @@ pub(crate) fn open_at(app: &mut FigApp, ctx: &Context, point: Pos2) -> bool {
 
 pub(super) fn open_connected(app: &mut FigApp, ctx: &Context, id: NodeId, pick: Option<([f32; 2], bool)>) -> Result<(), String> {
     let board = Active::new(binding(app, id).ok_or("Missing frame")?);
-    if app.ui.code_preview.sources.get(&board.source).is_some_and(|r| react_project(r)) && bounds(app, id).is_some() {
+    if app.preview_root(&board.source).is_some_and(|r| react_project(r)) && bounds(app, id).is_some() {
         let fit = app.session.ds().is_ok_and(|d| d.view.zoom < 0.22);
         activate(app, ctx, id, pick, fit)
     } else {
@@ -107,7 +107,7 @@ pub(super) fn activate(app: &mut FigApp, ctx: &Context, id: NodeId, pick: Option
         return Err(tr("Select an unlocked, linked frame on this page.").to_owned());
     }
     let board = Active::new(binding(app, id).ok_or("Missing frame")?);
-    if !app.ui.code_preview.sources.get(&board.source).is_some_and(|p| react_project(p)) {
+    if !app.preview_root(&board.source).is_some_and(|p| react_project(p)) {
         return Err(tr("Connect the original project folder first.").to_owned());
     }
     begin(app, ctx, id)?;
