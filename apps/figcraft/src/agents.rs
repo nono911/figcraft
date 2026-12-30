@@ -107,7 +107,9 @@ pub fn link(settings_dir: Option<PathBuf>, switch: AgentSwitch, own_roots: Optio
     let version = format!("{APP_NAME} {}", env!("CARGO_PKG_VERSION"));
     let forward = move |requests, folders: Folders| -> Option<Box<dyn std::any::Any>> {
         let own_roots = own_roots.clone();
-        let roots = move || Some(own_roots.clone().unwrap_or_else(|| folders.lock().unwrap_or_else(PoisonError::into_inner).clone()));
+        let roots = move |within: Option<&serde_json::Value>| {
+            Some(own_roots.clone().unwrap_or_else(|| folders.lock().unwrap_or_else(PoisonError::into_inner).for_client(within)))
+        };
         match control_server::forward_agents(requests, roots, sink.queue.clone(), sink.ctx.clone(), sink.events.clone()) {
             Ok(forwarding) => Some(Box::new(forwarding)),
             Err(e) => {

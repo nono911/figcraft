@@ -136,3 +136,27 @@ fn the_consent_is_a_named_checkbox_that_keeps_the_choice() {
     assert!(consent(&h), "agents may use the window now");
     assert_eq!(checkbox(&mut h).toggled(), Some(Toggled::True));
 }
+
+#[test]
+fn design_copy_access_is_independent_of_window_consent() {
+    use egui::accesskit::{Action, Role, Toggled};
+    let (mut h, _) = Harness::new();
+    with_agents(&mut h, false);
+    agents_window(&mut h);
+    h.ctx.enable_accesskit();
+    h.frames(1);
+    for state in [Toggled::False, Toggled::True] {
+        let nodes = h.frame_output(vec![]).platform_output.accesskit_update.unwrap().nodes;
+        let (_, node) = nodes
+            .iter()
+            .find(|(_, n)| n.role() == Role::CheckBox && n.label().is_some_and(|l| l.starts_with("Let MCP edit all Design copies")))
+            .unwrap();
+        assert_eq!(node.toggled(), Some(state));
+        assert!(node.supports_action(Action::Focus));
+        let b = node.bounds().unwrap();
+        h.click(egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32));
+        h.frames(2);
+        assert_eq!(h.app.session.prefs.agent_design_copies, state == Toggled::False);
+        assert_eq!(h.app.session.prefs.connect_agents, None);
+    }
+}

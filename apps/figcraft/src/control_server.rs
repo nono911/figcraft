@@ -551,7 +551,7 @@ impl Drop for Forwarding {
 /// answered within the request's deadline; `events.poll` waits on the shared log, without the UI.
 pub fn forward_agents(
     requests: std::sync::mpsc::Receiver<AgentRequest>,
-    roots: impl Fn() -> Option<Arc<Roots>> + Send + Sync + 'static,
+    roots: impl Fn(Option<&Value>) -> Option<Arc<Roots>> + Send + Sync + 'static,
     queue: Queue,
     ctx: CtxSlot,
     events: Arc<EventLog>,
@@ -576,7 +576,7 @@ pub fn forward_agents(
                     // The roots this request runs under, resolved once: a request that names the
                     // roots its sender was given runs only while these lie inside them (rule 18),
                     // `events.poll` too, as the log reports on the window's documents.
-                    let roots = roots();
+                    let roots = roots(within.as_ref());
                     match within.map(|within| figcraft_engine::file_access::lies_within(roots.as_deref(), &within)) {
                         Some(Err(error)) => json!({"ok": false, "error": error}),
                         _ if request.method == "events.poll" => match event_poll_scoped(&events, &params, roots.as_deref()) {

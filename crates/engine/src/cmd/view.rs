@@ -281,7 +281,8 @@ const MAX_AGENT_SERVERS: usize = 32;
 /// and widening their folders or servers is the person's choice.
 fn pref_agents(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "pref.agents";
-    const KEYS: [&str; 7] = ["connectAgents", "allowAgentControl", "controlPort", "readRoot", "writeRoot", "whenAppClosed", "allowedServers"];
+    const KEYS: [&str; 8] =
+        ["designCopies", "connectAgents", "allowAgentControl", "controlPort", "readRoot", "writeRoot", "whenAppClosed", "allowedServers"];
     let given = match p {
         Value::Null => serde_json::Map::new(),
         Value::Object(o) => o.clone(),
@@ -291,6 +292,10 @@ fn pref_agents(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(CMD, format!("unknown agent setting `{unknown}` ({})", KEYS.join(", "))));
     }
     let mut next = s.prefs.agents.clone();
+    let design_copies = match given.get("designCopies") {
+        Some(v) => v.as_bool().ok_or_else(|| bad(CMD, "designCopies is true or false"))?,
+        None => s.prefs.agent_design_copies,
+    };
     let mut connect = s.prefs.connect_agents;
     if let Some(v) = given.get("connectAgents") {
         connect = Some(v.as_bool().ok_or_else(|| bad(CMD, "connectAgents is true or false"))?);
@@ -339,13 +344,15 @@ fn pref_agents(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
     }
-    if next != s.prefs.agents || servers != s.prefs.agent_servers || connect != s.prefs.connect_agents {
+    if design_copies != s.prefs.agent_design_copies || next != s.prefs.agents || servers != s.prefs.agent_servers || connect != s.prefs.connect_agents
+    {
         // Covers the agent link, `--control`/`--attach` and the in-app agent, roots or none: an
         // agent never grants or keeps its own permission (`connectAgents`, the port, the folders).
         if crate::file_access::automated() {
             return Err(bad(CMD, "agents can't change the agent settings: the person sets them in Preferences"));
         }
         s.prefs.agents = next;
+        s.prefs.agent_design_copies = design_copies;
         s.prefs.agent_servers = servers;
         if connect != s.prefs.connect_agents {
             s.prefs.connect_agents = connect;
@@ -355,6 +362,7 @@ fn pref_agents(s: &mut Session, p: &Value) -> Result<Value> {
         s.prefs_unsaved = true;
     }
     let mut answer = serde_json::to_value(&s.prefs.agents).map_err(|e| bad(CMD, e.to_string()))?;
+    answer["designCopies"] = json!(s.prefs.agent_design_copies);
     answer["allowedServers"] = json!(s.prefs.agent_servers);
     answer["connectAgents"] = json!(crate::agents_consent(s.prefs.connect_agents));
     Ok(answer)
@@ -730,7 +738,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "pref.agents",
             "Agent settings",
-            "{connectAgents?: bool (without the AI-MCP flag: let agents into the open window; off by default), allowAgentControl?: bool (off refuses agents), controlPort?: 0-65535 (0: any free port), readRoot?: folder agents open files from (empty: the agent folder), writeRoot?: folder agents save to (empty: the agent folder), whenAppClosed?: launch|headless|error, allowedServers?: [ws://host:port/ or wss://host/path/ (no query or key; empty: agents reach no server)]} → the agent settings: what agents in the open window may do; only the person changes them, never a request confined to automation roots (an agent's)",
+            "{connectAgents?: bool (without the AI-MCP flag: let agents into the open window; off by default), allowAgentControl?: bool (off refuses agents), controlPort?: 0-65535 (0: any free port), readRoot?: folder agents open files from (empty: the agent folder), writeRoot?: folder agents save to (empty: the agent folder), designCopies?: bool (allow attached MCP clients to edit managed Design copies), whenAppClosed?: launch|headless|error, allowedServers?: [ws://host:port/ or wss://host/path/ (no query or key; empty: agents reach no server)]} → the agent settings: what agents in the open window may do; only the person changes them, never a request confined to automation roots (an agent's)",
             false,
             pref_agents
         ),
@@ -927,6 +935,23 @@ mod pref_agents_tests {
 
     // The agent settings are the person's: a call confined to automation roots (every agent request
     // in the open window is) reads them but can't change them, so an agent can't widen its folders.
+    #[test]
+    fn design_copy_access_is_explicit_persistent_and_not_self_granted() {
+        let mut s = Session::new();
+        let agent = Arc::new(Roots::none());
+        let enable = json!({"designCopies": true});
+        let malformed = json!({"agentDesignCopies": "true"});
+        assert!(!serde_json::from_value::<crate::Prefs>(malformed).unwrap().agent_design_copies);
+        assert!(!s.prefs.agent_design_copies);
+        assert!(confined(Some(&agent), || s.execute("pref.agents", &enable)).is_err());
+        assert!(s.execute("pref.agents", &json!({"designCopies": "yes"})).is_err());
+        assert!(!s.prefs.agent_design_copies);
+        assert_eq!(s.execute("pref.agents", &enable).unwrap()["designCopies"], true);
+        let saved = serde_json::to_value(&s.prefs).unwrap();
+        assert!(serde_json::from_value::<crate::Prefs>(saved).unwrap().agent_design_copies);
+        assert_eq!(s.execute("pref.agents", &json!({"designCopies":false})).unwrap()["designCopies"], false);
+    }
+
     #[test]
     fn only_an_unconfined_call_changes_the_agent_settings() {
         let mut s = Session::new();

@@ -962,7 +962,21 @@ a later step can use `{"$step": 0, "field": "ids/0"}` to target the first match.
 frame's numeric ID on every call. Both automation read and write roots must include the managed
 Design copy. The tool accepts no paths and does not edit the original project.
 
-Start with `{"document":1,"frame":42,"op":"open"}` using your IDs. Poll `status` until `busy`
+To keep your usual agent folder and also work on all Studio-managed copies, turn on
+**Preferences → AI agents → Let MCP edit all Design copies**. This is off by default.
+Keep the original CLI roots and add both `--automation-read-root` and `--automation-write-root`
+for the `Designs` subdirectory of Studio's configuration folder. On macOS this is normally
+`~/Library/Application Support/FigCraft Studio/Designs`. Expand the path before passing it
+to a client that takes an argument array. Restart the MCP connection and check
+`agent_folders.roots.write` for both paths. A client scoped only to the old folder keeps
+that access. Turning off the checkbox removes the extra grant on the next request.
+This option applies only to the attached Studio window using its saved agent folders.
+It grants access to every managed copy, including future ones. For just one copy,
+use its specific path in both the app and client instead.
+
+After connecting or reconnecting, first call `inspect_document` or `run_command` with
+`doc.list` to establish the window connection and confirm the active document. Then send
+`{"document":1,"frame":42,"op":"open"}` using your IDs. Poll `status` until `busy`
 is false and check `error` before proceeding. Repeat after each edit. Use the latest `revision`
 and the returned nodes' `id`, `component`, `label` and `text` to identify the target.
 
@@ -974,8 +988,8 @@ and the returned nodes' `id`, `component`, `label` and `text` to identify the ta
 - `close` takes `revision` to end editing. Close after finishing or undoing the edits.
 
 Use this with the attached macOS Studio build and its matching CLI. Open the copy's
-`Project.figcraft` in Studio and keep its page in front. In the window and CLI, scope the
-agent folders to that copy. Avoid granting access to the entire settings directory.
+`Project.figcraft` in Studio and keep its page in front. Keep the settings directory itself outside
+the agent folders.
 A live repository, a disconnected preview, a locked frame or a read-only document cannot be used.
 
 The first status lists instances. After `editShared`, use the **new** list of definition nodes.

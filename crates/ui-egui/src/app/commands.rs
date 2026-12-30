@@ -479,7 +479,13 @@ impl FigApp {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(agents) = self.agents.as_mut() {
             let consent = figcraft_engine::agents_consent(self.session.prefs.connect_agents);
-            agents.sync(&self.session.prefs.agents, consent, &self.session.prefs.agent_servers, &craft_ui::runtime::windows::WindowHost::of(ctx));
+            agents.sync(
+                &self.session.prefs.agents,
+                consent,
+                &self.session.prefs.agent_servers,
+                self.session.prefs.agent_design_copies,
+                &craft_ui::runtime::windows::WindowHost::of(ctx),
+            );
         }
         crate::control::background(self, ctx);
         self.restore.main_was = self.session.ds().ok().map(|d| d.uid);

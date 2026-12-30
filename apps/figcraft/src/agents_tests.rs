@@ -5,7 +5,6 @@ use std::sync::mpsc;
 
 use figcraft_engine::file_access::Access;
 use figcraft_ui_egui::ControlReply;
-use figcraft_ui_egui::agents::Folders;
 use serde_json::json;
 
 fn folder(name: &str) -> PathBuf {
@@ -57,10 +56,10 @@ fn agent_requests_reach_the_window_confined_to_the_agent_folders() {
     let dir = folder("forward");
     let queue: Queue = Arc::default();
     let agent_folder = [dir.display().to_string()];
-    let folders: Folders = Arc::new(Mutex::new(Arc::new(Roots::new(&agent_folder, &agent_folder).unwrap())));
+    let folders = Arc::new(Mutex::new(Arc::new(Roots::new(&agent_folder, &agent_folder).unwrap())));
     let (requests, from_link) = mpsc::channel();
     let link_folders = folders.clone();
-    let roots = move || Some(link_folders.lock().unwrap().clone());
+    let roots = move |_: Option<&serde_json::Value>| Some(link_folders.lock().unwrap().clone());
     let forwarding =
         control_server::forward_agents(from_link, roots, queue.clone(), Arc::new(Mutex::new(None)), Arc::new(EventLog::default())).unwrap();
 
@@ -103,7 +102,7 @@ fn a_request_runs_only_inside_the_roots_its_sender_was_given() {
     let (requests, from_link) = mpsc::channel();
     let _forwarding = control_server::forward_agents(
         from_link,
-        move || Some(agent.clone()),
+        move |_| Some(agent.clone()),
         queue.clone(),
         Arc::new(Mutex::new(None)),
         Arc::new(EventLog::default()),
@@ -203,7 +202,7 @@ fn a_wrapped_event_poll_runs_only_inside_its_roots_and_keeps_its_parameters() {
     let agent = Arc::new(Roots::new(&at(&inside), &at(&inside)).unwrap());
     let (requests, from_link) = mpsc::channel();
     let _forwarding =
-        control_server::forward_agents(from_link, move || Some(agent.clone()), Arc::default(), Arc::new(Mutex::new(None)), events).unwrap();
+        control_server::forward_agents(from_link, move |_| Some(agent.clone()), Arc::default(), Arc::new(Mutex::new(None)), events).unwrap();
     let poll = |given: &Path, topics: serde_json::Value, limit: usize| {
         let roots = Roots::new(&at(given), &at(given)).unwrap();
         let params = wrap_within(json!({"topics": topics, "timeoutMs": 0, "limit": limit}), &roots.to_json());

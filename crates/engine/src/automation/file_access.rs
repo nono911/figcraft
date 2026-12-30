@@ -59,6 +59,26 @@ impl Roots {
         Ok(Self { read: resolve("--automation-read-root", read)?, write: resolve("--automation-write-root", write)?, allowed_servers: Vec::new() })
     }
 
+    /// Add only the desktop host's local Designs directory, never its settings
+    /// directory. A write root is also readable. Do not follow a redirected folder.
+    pub fn with_design_copies(&self, folder: &Path) -> std::result::Result<Self, String> {
+        if self.write.is_empty() || !folder.is_absolute() || folder.file_name() != Some("Designs".as_ref()) || folder.is_symlink() {
+            return Err("A local Designs folder and an existing write grant are required.".into());
+        }
+        if !folder.exists() {
+            std::fs::create_dir(folder).map_err(|e| e.to_string())?;
+        }
+        let dir = std::fs::canonicalize(folder).map_err(|e| e.to_string())?;
+        if !dir.is_dir() || folder.is_symlink() || dir.parent() != folder.parent().and_then(|p| p.canonicalize().ok()).as_deref() {
+            return Err("A local Designs folder is required.".into());
+        }
+        let mut both = self.clone();
+        if !both.write.contains(&dir) {
+            both.write.push(dir);
+        }
+        Ok(both)
+    }
+
     /// Roots that let nothing be read or written: for agents whose folders couldn't be opened.
     pub fn none() -> Self {
         Self { read: Vec::new(), write: Vec::new(), allowed_servers: Vec::new() }

@@ -92,11 +92,11 @@ fn the_launchers_switch_turns_the_agents_channel_on_and_off() {
     let host = WindowHost::of(&ctx);
     let settings = AgentSettings::default();
 
-    agents.sync(&settings, false, &[], &host);
+    agents.sync(&settings, false, &[], false, &host);
     assert!(read_connection(&dir).unwrap().is_none(), "the switch is off: nothing published");
 
     flip.set(true);
-    agents.sync(&settings, false, &[], &host);
+    agents.sync(&settings, false, &[], false, &host);
     let connection = read_connection(&dir).unwrap().expect("the connection file");
     assert_eq!(connection.pid, std::process::id());
     assert_eq!(agents.status().port, Some(connection.port));
@@ -110,31 +110,42 @@ fn the_launchers_switch_turns_the_agents_channel_on_and_off() {
     let (requests, folders) = handed.servers.lock().unwrap().pop().expect("the server's requests");
     let request = requests.recv_timeout(Duration::from_secs(10)).unwrap();
     assert_eq!(request.method, "ui.inspect");
-    let roots = folders.lock().unwrap().clone();
+    let roots = folders.lock().unwrap().for_client(None);
     assert!(agent_folder.is_dir(), "the agent folder is made for it");
     assert!(roots.check(&agent_folder.join("a.figcraft"), Access::Write).is_ok());
     assert!(roots.check(&dir.join("a.figcraft"), Access::Write).is_err(), "outside the agent folder is refused");
     request.reply.send(json!({"ok": true, "result": {"from": "window"}})).unwrap();
     assert_eq!(asking.join().unwrap().unwrap()["from"], "window");
 
+    // Consent changes reach the existing link. Clients that only named the original folder stay there.
+    let designs = dir.join("Designs");
+    agents.sync(&settings, false, &[], true, &host);
+    let both = roots.with_design_copies(&designs).unwrap().to_json();
+    let request_roots = |scope: &serde_json::Value| folders.lock().unwrap().for_client(Some(scope));
+    assert!(request_roots(&both).check(&designs, Access::Write).is_ok());
+    assert!(request_roots(&roots.to_json()).check(&designs, Access::Read).is_err());
+    agents.sync(&settings, false, &[], false, &host);
+    assert!(request_roots(&both).check(&designs, Access::Read).is_err());
+    assert!(request_roots(&both).check(&agent_folder, Access::Write).is_ok());
+
     // No server is reachable until the person allows one; then the next request may reach it.
     assert!(roots.allowed_servers().is_empty(), "no servers by default");
     let team = ["wss://figcraft.example.com/".to_string()];
-    agents.sync(&settings, false, &team, &host);
-    assert_eq!(folders.lock().unwrap().allowed_servers(), team, "allowed without a restart");
-    assert!(folders.lock().unwrap().check(&agent_folder.join("a.figcraft"), Access::Write).is_ok(), "still the agent folder");
-    agents.sync(&settings, false, &[], &host);
-    assert!(folders.lock().unwrap().allowed_servers().is_empty(), "and taken back");
+    agents.sync(&settings, false, &team, false, &host);
+    assert_eq!(folders.lock().unwrap().for_client(None).allowed_servers(), team, "allowed without a restart");
+    assert!(folders.lock().unwrap().for_client(None).check(&agent_folder.join("a.figcraft"), Access::Write).is_ok(), "still the agent folder");
+    agents.sync(&settings, false, &[], false, &host);
+    assert!(folders.lock().unwrap().for_client(None).allowed_servers().is_empty(), "and taken back");
 
     flip.set(false);
-    agents.sync(&settings, false, &[], &host);
+    agents.sync(&settings, false, &[], false, &host);
     assert!(read_connection(&dir).unwrap().is_none(), "the connection file is gone");
     assert!(handed.dropped.load(Ordering::SeqCst), "the stopped link drops the forwarding");
     assert_eq!(agents.status().port, None);
 
     // On again: a new channel and a new file; a closing window removes it.
     flip.set(true);
-    agents.sync(&settings, false, &[], &host);
+    agents.sync(&settings, false, &[], false, &host);
     assert!(read_connection(&dir).unwrap().is_some());
     drop(agents);
     assert!(read_connection(&dir).unwrap().is_none(), "a closing app removes its file");
@@ -148,7 +159,7 @@ fn without_the_flag_nothing_listens() {
     let forward = Box::new(|_, _| -> Option<Box<dyn std::any::Any>> { None });
     let mut agents = Agents::new(Some(dir.clone()), "FigCraft test".into(), AgentSwitch::fixed(false, true), forward);
     let ctx = egui::Context::default();
-    agents.sync(&AgentSettings::default(), false, &[], &WindowHost::of(&ctx));
+    agents.sync(&AgentSettings::default(), false, &[], false, &WindowHost::of(&ctx));
     assert!(agents.status().port.is_none());
     assert!(read_connection(&dir).unwrap().is_none());
     let _ = std::fs::remove_dir_all(&dir);
@@ -167,7 +178,7 @@ fn without_the_flag_the_persons_consent_lets_agents_in() {
     let host = WindowHost::of(&ctx);
     let settings = AgentSettings::default();
 
-    agents.sync(&settings, true, &[], &host);
+    agents.sync(&settings, true, &[], false, &host);
     let Some(connection) = read_connection(&dir).unwrap() else { panic!("no connection file to find the window by: {:?}", agents.status()) };
     assert_eq!(connection.pid, std::process::id());
     assert_eq!(agents.status().port, Some(connection.port), "the window listens where the file says");
@@ -175,13 +186,13 @@ fn without_the_flag_the_persons_consent_lets_agents_in() {
 
     let mut refused = settings.clone();
     refused.allow_agent_control = false;
-    agents.sync(&refused, true, &[], &host);
+    agents.sync(&refused, true, &[], false, &host);
     assert!(read_connection(&dir).unwrap().is_none(), "Allow Agent Control off: nothing published");
     assert_eq!(agents.status().port, None);
 
-    agents.sync(&settings, true, &[], &host);
+    agents.sync(&settings, true, &[], false, &host);
     assert!(read_connection(&dir).unwrap().is_some(), "on again without a restart: {:?}", agents.status());
-    agents.sync(&settings, false, &[], &host);
+    agents.sync(&settings, false, &[], false, &host);
     assert!(read_connection(&dir).unwrap().is_none(), "the consent taken back");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -194,7 +205,7 @@ fn with_the_flag_the_apps_own_consent_lets_nothing_in() {
     let forward = Box::new(|_, _| -> Option<Box<dyn std::any::Any>> { None });
     let mut agents = Agents::new(Some(dir.clone()), "FigCraft test".into(), AgentSwitch::fixed(true, false), forward);
     let ctx = egui::Context::default();
-    agents.sync(&AgentSettings::default(), true, &[], &WindowHost::of(&ctx));
+    agents.sync(&AgentSettings::default(), true, &[], false, &WindowHost::of(&ctx));
     assert!(agents.status().port.is_none());
     assert!(read_connection(&dir).unwrap().is_none());
     let _ = std::fs::remove_dir_all(&dir);

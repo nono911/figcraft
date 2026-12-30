@@ -542,6 +542,7 @@ fn agent_settings(app: &mut FigApp, ctx: &Context) {
     let settings = app.session.prefs.agents.clone();
     let consent = figcraft_engine::agents_consent(app.session.prefs.connect_agents);
     let mut next_consent = None;
+    let mut design_copies = app.session.prefs.agent_design_copies;
     // A list the command refused stays in the field to be corrected, rather than going back to the saved one.
     let refused = egui::Id::unique("agent_servers_refused");
     let servers = ctx.data(|d| d.get_temp::<String>(refused)).unwrap_or_else(|| app.session.prefs.agent_servers.join("\n"));
@@ -556,6 +557,9 @@ fn agent_settings(app: &mut FigApp, ctx: &Context) {
         }
         if !mcp_flag && crate::widgets::checkbox(ui, consent, tr("Let AI agents use this window")) {
             next_consent = Some(!consent);
+        }
+        if !status.launch_flags && crate::widgets::checkbox(ui, design_copies, tr("Let MCP edit all Design copies")) {
+            design_copies = !design_copies;
         }
         if AgentsPage::new(PAGE, &mut draft, &status).mcp_flag(mcp_flag).show(ui).changed {
             next = draft.get::<figcraft_engine::AgentSettings>(PAGE).filter(|next| *next != settings);
@@ -586,6 +590,9 @@ fn agent_settings(app: &mut FigApp, ctx: &Context) {
                 d.insert_temp(refused, text);
             }
         });
+    }
+    if design_copies != app.session.prefs.agent_design_copies {
+        app.run("pref.agents", json!({"designCopies": design_copies}));
     }
     if let Some(connect) = next_consent {
         app.run("pref.agents", json!({ "connectAgents": connect }));

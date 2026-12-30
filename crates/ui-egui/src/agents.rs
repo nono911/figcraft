@@ -28,7 +28,36 @@ pub const LAUNCHER_APP_ID: &str = "figcraft";
 const APP_NAME: &str = "FigCraft";
 
 /// The folders agent requests may use now, read by the forwarder for each request.
-pub type Folders = Arc<Mutex<Arc<Roots>>>;
+pub type Folders = Arc<Mutex<WindowFolders>>;
+
+/// The additional root is opt-in at both ends. An older client retains the
+/// ordinary folders and cannot acquire new permissions from a settings change.
+pub struct WindowFolders {
+    base: Arc<Roots>,
+    with_designs: Option<Arc<Roots>>,
+}
+
+impl WindowFolders {
+    fn new(base: Arc<Roots>, designs: Option<&Path>) -> Self {
+        let with_designs = designs.and_then(|dir| match base.with_design_copies(dir) {
+            Ok(roots) => Some(Arc::new(roots)),
+            Err(error) => {
+                log::warn!("MCP Design copies unavailable: {error}");
+                None
+            }
+        });
+        Self { base, with_designs }
+    }
+
+    pub fn for_client(&self, within: Option<&serde_json::Value>) -> Arc<Roots> {
+        if let (Some(all), Some(limit)) = (&self.with_designs, within)
+            && figcraft_engine::file_access::lies_within(Some(all), limit).is_ok()
+        {
+            return all.clone();
+        }
+        self.base.clone()
+    }
+}
 
 /// Hands the requests of a control server the link started to FigCraft's control methods, each
 /// confined to the folders [`Folders`] holds when it arrives. What it returns lives while that
@@ -51,6 +80,8 @@ pub struct Agents {
     /// What [`Self::forward`] returned for the server that runs.
     forwarding: Option<Box<dyn Any>>,
     folders: Folders,
+    designs: Option<PathBuf>,
+    design_copies: bool,
     default_folder: Option<PathBuf>,
     /// The allowed servers the folders were last opened with.
     servers: Vec<String>,
@@ -62,12 +93,14 @@ impl Agents {
     /// requests of each server it starts.
     pub fn new(settings_dir: Option<PathBuf>, app: String, switch: AgentSwitch, forward: Forward) -> Self {
         Self {
+            designs: settings_dir.as_ref().map(|root| root.join("Designs")),
+            design_copies: false,
             link: Some(AgentLink::new(settings_dir, app)),
             launch: AgentLinkStatus::default(),
             switch,
             forward,
             forwarding: None,
-            folders: Arc::new(Mutex::new(no_folders())),
+            folders: Arc::new(Mutex::new(WindowFolders::new(no_folders(), None))),
             default_folder: app_default_folder(),
             servers: Vec::new(),
         }
@@ -107,14 +140,15 @@ impl Agents {
     /// Brings the link in line with the person's `consent` ([`Self::allowed`]), `settings` and the allowed `servers`: the control
     /// server starts, moves or stops, and the agent folders are opened again when they changed.
     /// Cheap while nothing changed (the link compares the settings), so it runs every frame.
-    pub fn sync(&mut self, settings: &AgentSettings, consent: bool, servers: &[String], host: &WindowHost) {
+    pub fn sync(&mut self, settings: &AgentSettings, consent: bool, servers: &[String], design_copies: bool, host: &WindowHost) {
         let allowed = self.allowed(consent);
         let Some(link) = self.link.as_mut() else { return };
         let update = link.sync(allowed.then_some(settings), host);
         if update.stopped {
             self.forwarding = None;
         }
-        if update.changed || update.requests.is_some() || servers != self.servers {
+        if update.changed || update.requests.is_some() || servers != self.servers || design_copies != self.design_copies {
+            self.design_copies = design_copies;
             self.servers = servers.to_vec();
             // Before the requests are handed on, so the first one already has its folders.
             let roots = if link.status().port.is_none() {
@@ -128,7 +162,9 @@ impl Agents {
                     }
                 }
             };
-            *self.folders.lock().unwrap_or_else(PoisonError::into_inner) = roots;
+            let extra = if design_copies && roots.folders().1.is_some() { self.designs.as_deref() } else { None };
+            let folders = WindowFolders::new(roots, extra);
+            *self.folders.lock().unwrap_or_else(PoisonError::into_inner) = folders;
         }
         if let Some(requests) = update.requests {
             self.forwarding = None;
@@ -138,7 +174,7 @@ impl Agents {
 
     /// The folders agent requests may open from and save to now.
     pub fn folders(&self) -> Arc<Roots> {
-        self.folders.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.folders.lock().unwrap_or_else(PoisonError::into_inner).base.clone()
     }
 
     /// The folder agents use when the settings name none.
@@ -191,5 +227,45 @@ impl InAppFolders {
             }
         }
         self.roots.clone().unwrap_or_else(no_folders)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use figcraft_engine::file_access::Access;
+
+    #[test]
+    fn design_copies_need_both_window_consent_and_a_matching_client() {
+        let home = std::env::temp_dir().join(format!("figcraft-mcp-designs-{}", std::process::id()));
+        let work = home.join("Work");
+        let designs = home.join("Designs");
+        std::fs::create_dir_all(&work).unwrap();
+        let plain = [work.display().to_string()];
+        let base = Arc::new(Roots::new(&plain, &plain).unwrap());
+        let on = WindowFolders::new(base.clone(), Some(&designs));
+        let both = [work.display().to_string(), designs.display().to_string()];
+        let scope = Roots::new(&both, &both).unwrap().to_json();
+        let client = on.for_client(Some(&scope));
+        assert!(client.check(&work, Access::Write).is_ok());
+        assert!(client.check(&designs, Access::Write).is_ok());
+        assert!(client.check(&home.join("state.json"), Access::Read).is_err());
+        assert!(client.check(&home.join("agent-connection.json"), Access::Write).is_err());
+        let read_only = Roots::new(&both, &plain).unwrap().to_json();
+        for limit in [None, Some(&base.to_json()), Some(&read_only)] {
+            let narrow = on.for_client(limit);
+            assert!(narrow.check(&work, Access::Write).is_ok());
+            assert!(narrow.check(&designs, Access::Read).is_err());
+        }
+        let revoked = WindowFolders::new(base.clone(), None);
+        assert!(revoked.for_client(Some(&scope)).check(&designs, Access::Write).is_err());
+        assert!(Roots::none().with_design_copies(&designs).is_err());
+        #[cfg(unix)]
+        {
+            std::fs::remove_dir(&designs).unwrap();
+            std::os::unix::fs::symlink(&home, &designs).unwrap();
+            assert!(base.with_design_copies(&designs).is_err());
+        }
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }

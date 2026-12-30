@@ -250,6 +250,9 @@ pub struct Prefs {
     /// saved preferences.
     #[serde(skip_serializing_if = "is_default_agents", deserialize_with = "read_agents")]
     pub agents: AgentSettings,
+    /// Allow MCP clients that also name Studio's Designs folder to edit managed copies.
+    #[serde(rename = "agentDesignCopies", skip_serializing_if = "std::ops::Not::not", deserialize_with = "read_design_copies")]
+    pub agent_design_copies: bool,
     /// The collaboration servers agents in the open window may reach (`pref.agents`
     /// `allowedServers`, the AI agents page of Preferences), as `--automation-allow-server` gives
     /// them to `figcraft-cli mcp`: `ws://` or `wss://` addresses, never with a key. Empty: agents
@@ -268,6 +271,10 @@ pub struct Prefs {
     /// took back elsewhere, however often that window saves.
     #[serde(rename = "connectAgentsAt", skip_serializing_if = "Option::is_none", deserialize_with = "read_connect_agents_at")]
     pub connect_agents_at: Option<u64>,
+}
+
+fn read_design_copies<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<bool, D::Error> {
+    Ok(Value::deserialize(d)?.as_bool() == Some(true))
 }
 
 /// Reads `connectAgentsAt`; anything but a whole number of milliseconds reads as never changed.
@@ -371,6 +378,7 @@ impl Default for Prefs {
             team_libraries: Vec::new(),
             shortcuts: BTreeMap::new(),
             agents: AgentSettings::default(),
+            agent_design_copies: false,
             agent_servers: Vec::new(),
             connect_agents: None,
             connect_agents_at: None,
