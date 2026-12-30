@@ -1747,6 +1747,12 @@ fn handle_method(app: &mut FigApp, ctx: &Context, method: &str, p: &Value) -> Re
         "engine.execute" => {
             let cmd = p.get("command").and_then(Value::as_str).ok_or("`command` required")?;
             let params = p.get("params").cloned().unwrap_or(json!({}));
+            if cmd == "react.component" {
+                #[cfg(target_os = "macos")]
+                return crate::code_preview::studio::component_request(app, ctx, p, &params);
+                #[cfg(not(target_os = "macos"))]
+                return Err("Linked component editing requires FigCraft Studio on macOS.".into());
+            }
             if let Some(name) = host_save(app, cmd, &params, p) {
                 return app.save_download(Some(&name));
             }

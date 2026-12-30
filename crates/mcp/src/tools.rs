@@ -108,6 +108,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "export_assets",
     "compare_design",
     "component_mappings",
+    "react_component",
     "sync_mappings",
     "select",
     "export",
@@ -364,6 +365,26 @@ fn tools() -> Vec<Value> {
                 &[],
             ),
             true,
+        ),
+        tool(
+            "react_component",
+            "Edit linked component",
+            "Edit a linked frame in the attached window's active document, in the managed Design copy only. Both agent roots must cover the copy. Start with open. Poll status until busy is false and check error. Use the latest revision and nodes (id, component, label, text) for edits. editShared targets the shared component, setText replaces literal text, setStyle edits one visual property, undo reverts a component edit and close ends editing.",
+            json!({
+                "type": "object", "additionalProperties": false, "required": ["document", "frame", "op"],
+                "properties": {
+                    "document": {"type": "integer", "minimum": 1, "description": "Active document id from inspect_document"},
+                    "frame": {"type": "integer", "minimum": 1, "description": "Linked frame id"},
+                    "op": {"type": "string", "enum": ["open", "status", "editShared", "setText", "setStyle", "undo", "close"]},
+                    "revision": string("Latest revision required except for open and status"),
+                    "node": {"type": "integer", "minimum": 0, "description": "Node id required for editShared, setText and setStyle"},
+                    "component": string("Component name required for editShared, setText, setStyle and undo"),
+                    "property": {"type":"string","enum":["opacity","color","background-color","font-size","font-weight","border-radius","gap"]},
+                    "value": string("Literal CSS value for setStyle, such as 0.85 or 16px"),
+                    "text": string("Replacement for setText (1 to 8192 UTF-8 bytes)")
+                }
+            }),
+            false,
         ),
         tool(
             "sync_mappings",
@@ -637,6 +658,48 @@ fn component_mappings(b: &mut dyn Backend, a: &Map<String, Value>) -> Result<Too
     exec(b, "codeConnect.list", Value::Object(params)).map(|v| ToolResult::json(&v))
 }
 
+fn react_component(b: &mut dyn Backend, mut a: Map<String, Value>) -> Result<ToolResult, String> {
+    let document = a.remove("document").and_then(|v| v.as_u64()).filter(|id| *id > 0).ok_or("document must be a positive integer")?;
+    if a.get("frame").and_then(Value::as_u64).unwrap_or_default() == 0 {
+        return Err("frame must be a positive integer".into());
+    }
+    let op = req_s(&a, "op")?;
+    let fields: &[&str] = match op {
+        "open" | "status" => &[],
+        "editShared" => &["revision", "component", "node"],
+        "setText" => &["revision", "component", "node", "text"],
+        "setStyle" => &["revision", "component", "node", "property", "value"],
+        "undo" => &["revision", "component"],
+        "close" => &["revision"],
+        _ => return Err(format!("unknown react_component operation: {op}")),
+    };
+    for key in a.keys() {
+        if !matches!(key.as_str(), "op" | "frame") && !fields.contains(&key.as_str()) {
+            return Err(format!("{op} does not take `{key}`"));
+        }
+    }
+    for &field in fields {
+        if field == "node" {
+            if a.get(field).and_then(Value::as_u64).is_none() {
+                return Err("node must be a nonnegative integer".into());
+            }
+        } else {
+            let value = req_s(&a, field)?;
+            if value.is_empty() || (field != "text" && value.trim().is_empty()) {
+                return Err(format!("`{field}` must not be empty"));
+            }
+            if field == "text" && value.len() > 8192 {
+                return Err("text exceeds 8192 UTF-8 bytes".into());
+            }
+        }
+    }
+    if !b.has_ui() {
+        return Err("react_component requires an attached FigCraft window".into());
+    }
+    let mut targeted = InDocument { inner: b, document: json!(document) };
+    exec(&mut targeted, "react.component", Value::Object(a)).map(|v| ToolResult::json(&v))
+}
+
 /// `codeConnect.import` or `.export` with a code repository's connect file, made absolute here: an
 /// attached app runs in another folder.
 fn sync_mappings(b: &mut dyn Backend, a: &Map<String, Value>) -> Result<ToolResult, String> {
@@ -789,6 +852,9 @@ pub fn call_tool(b: &mut dyn Backend, name: &str, args: &Value) -> ToolResult {
         && let Err(e) = refuse_unknown_args(schema, &Value::Object(a.clone()), "")
     {
         return ToolResult::error(e);
+    }
+    if name == "react_component" {
+        return react_component(b, a).unwrap_or_else(ToolResult::error);
     }
     let mut targeted;
     let b: &mut dyn Backend = match a.remove("document").filter(|d| !d.is_null()) {

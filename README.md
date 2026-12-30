@@ -57,6 +57,10 @@ On the **Journal** page, double-click the headline in **Reading list** and type 
 3. Select **Ready for Dev** and save the document. To replace an approval after editing, select **Ready for Dev** again. Native changes can be reviewed with **Compare changes**. For a linked frame, **Copy approved folder path** in Developer Mode locates the frozen page and its editable source dependencies in `.figcraft-ready`. Keep the design folder together. Those files are local and do not constitute a standalone app.
 4. For live changes to a trusted repository, switch to **Developer Mode**, choose **File → Open live repository…** and confirm write access. Marking a design ready never writes to a repository, creates a commit or deploys the app.
 
+### Edit linked components through MCP in Studio 0.29.1
+
+Use [`react_component`](docs/mcp.md#editing-a-linked-component) with the matching macOS Studio CLI to select a shared React component, edit literal text or visual styles, and undo individual changes. Studio writes to the shared definition in the active Design copy. All instances use that definition. Both Studio and the MCP client need access to the copy through their agent folders.
+
 ### Work with a local team in Studio 0.29.0
 
 1. Open a local design and choose **Share**. Opening the menu keeps the file private. To invite someone on a trusted local network, choose **Can view** (default), **Can comment** or **Can edit**, then **Copy link**. The first copy starts sharing. Keep Share open until **Link copied** appears. A standalone native document gets a separate team copy.

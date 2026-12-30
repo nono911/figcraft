@@ -40,7 +40,13 @@ pub(super) fn writable(app: &FigApp, folder: &Path) -> Result<(), String> {
     if path.parent() != Some(base(app)?.as_path()) || folder.is_symlink() {
         return Err(tr("Reconnect this project as a design copy before editing.").into());
     }
-    outside_repository(&path)?;
+    writable_existing(&path)
+}
+
+// The agent can be scoped to a single existing copy, without permission to create
+// or enumerate anything else in the parent Designs directory.
+pub(super) fn writable_existing(path: &Path) -> Result<(), String> {
+    outside_repository(path)?;
     files::allow(path, Access::Write).map(|_| ()).map_err(|e| e.to_string())
 }
 

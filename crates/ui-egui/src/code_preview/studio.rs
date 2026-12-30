@@ -15,6 +15,8 @@ const WATCH: Duration = Duration::from_millis(650);
 const REPO_WATCH: Duration = Duration::from_millis(180);
 const BINDING: &str = "figcraft.codePreview";
 
+mod component;
+pub(crate) use component::component_request;
 pub(super) mod spread;
 pub(crate) use spread::open_at;
 
@@ -37,6 +39,8 @@ pub(super) struct Session {
     changed: bool,
     stalled: bool,
     gesture: Option<GestureTrace>,
+    // A dedicated worker keeps MCP Undo separate from pre-existing designer history.
+    component_agent: Option<String>,
 }
 
 /// Per-window timings for the explicitly authorized editor test transport.
@@ -233,6 +237,10 @@ impl Session {
 }
 
 fn begin(app: &mut FigApp, ctx: &Context, id: NodeId) -> Result<(), String> {
+    begin_board(app, ctx, id, None)
+}
+
+fn begin_board(app: &mut FigApp, ctx: &Context, id: NodeId, component_agent: Option<&str>) -> Result<(), String> {
     if let Some(why) = app.session.active_read_only() {
         return Err(tr(why).to_owned());
     }
@@ -243,27 +251,37 @@ fn begin(app: &mut FigApp, ctx: &Context, id: NodeId) -> Result<(), String> {
     if app.ui.code_preview.editor.as_ref().is_some_and(|s| s.repository() || s.pending || s.view.dirty()) {
         return Err(tr("Finish editing the current board first.").to_owned());
     }
-    super::duplicate::prepare(app, id)?;
+    if component_agent.is_none() {
+        super::duplicate::prepare(app, id)?;
+    }
     let link = binding(app, id).ok_or("Select an imported source frame.")?.to_owned();
     let board = Active::new(&link);
     let root = app.preview_root(&board.source).cloned().ok_or("Reconnect the original source folder.")?;
     if !verified(&root, &board.source) || !board.file.ends_with(".html") || board.file.contains(['/', '\\']) || board.file.starts_with('.') {
         return Err(tr("Missing or unsafe source. Reconnect the original source folder.").to_owned());
     }
-    super::workspace::writable(app, &root)?;
+    if component_agent.is_some() {
+        super::workspace::writable_existing(&root)?;
+    } else {
+        super::workspace::writable(app, &root)?;
+    }
     let react = react_project(&root);
     let mut view = Designer::default();
     if let Some(s) = app.ui.code_preview.editor.as_ref().filter(|s| s.inline.is_some()) {
         view.inherit_navigation(&s.view);
     }
-    let (worker, watching) = match app.ui.code_preview.editor.take() {
-        Some(s) if matches!(&s.owner, Owner::Board { uid: owner, root: path, .. } if *owner == uid && path == &root) && !s.stalled => {
-            (s.worker, s.watching)
+    let (worker, watching) = if component_agent.is_some() {
+        (Worker::start(ctx)?, false)
+    } else {
+        match app.ui.code_preview.editor.take() {
+            Some(s) if matches!(&s.owner, Owner::Board { uid: owner, root: path, .. } if *owner == uid && path == &root) && !s.stalled => {
+                (s.worker, s.watching)
+            }
+            _ => match app.ui.code_preview.parked.take() {
+                Some((owner, path, worker, watching)) if owner == uid && path == root => (worker, watching),
+                _ => (Worker::start(ctx)?, false),
+            },
         }
-        _ => match app.ui.code_preview.parked.take() {
-            Some((owner, path, worker, watching)) if owner == uid && path == root => (worker, watching),
-            _ => (Worker::start(ctx)?, false),
-        },
     };
     worker
         .requests
@@ -284,6 +302,7 @@ fn begin(app: &mut FigApp, ctx: &Context, id: NodeId) -> Result<(), String> {
         changed: false,
         stalled: false,
         gesture: None,
+        component_agent: component_agent.map(str::to_owned),
     });
     ctx.request_repaint();
     Ok(())
@@ -380,6 +399,7 @@ fn begin_repository(app: &mut FigApp, ctx: &Context, folder: &Path) -> Result<()
         changed: false,
         stalled: false,
         gesture: None,
+        component_agent: None,
     });
     ctx.request_repaint();
     Ok(())
@@ -583,6 +603,9 @@ pub(crate) fn show(app: &mut FigApp, ui: &mut egui::Ui) -> bool {
     }
     if result.is_none() {
         s.watch(ui.ctx());
+    } else {
+        // After a manual edit, the agent cannot Undo the designer's work.
+        s.component_agent = None;
     }
     app.ui.code_preview.editor = Some(s);
     if let Some(action) = result {

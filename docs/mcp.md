@@ -942,6 +942,7 @@ a later step can use `{"$step": 0, "field": "ids/0"}` to target the first match.
 | `export_assets {ids?, dir?, dryRun?, fallback?}` | Write the selection's images and vectors into `dir` as files named by their content: see [Asset handoff](#asset-handoff). |
 | `compare_design {image, id?, density?, tolerance?}` | Compare a capture of the built page with a frame, on this computer: see [Visual verification](#visual-verification). |
 | `component_mappings {ids?, unmapped?, root?}` | Which code component each design component is: `import`, `name`, `source` (and `sourceFound` under `root`, default the server's folder), a ready `snippet`, `properties` with variants, and `values` that need translating. |
+| `react_component {document, frame, op, revision?, component?, node?, text?, property?, value?}` | Edit a linked component in the managed Design copy in the attached window. |
 | `sync_mappings {direction, path?}` | Apply a code repository's `figcraft.connect.json` to the open design (`import`) or write the design's mappings to it (`export`); `path` defaults to that file in the server's folder. |
 | `select {ids}` | Replace the selection (`[]` deselects). |
 | `export {ids, format, scale \| size, path?, bleed?, cropMarks?, bleedMarks?, cmyk?, pdfQuality?, contentsOnly?, includeBoundingBox?, svgOutlineText?, svgIdAttribute?, svgSimplifyStroke?, vdCompat?, colorProfile?, quality?}` | png, jpg, svg, webp, pdf, xml (an Android Vector Drawable: `svgIdAttribute` writes `android:name`, `vdCompat` is `bestEffort` (default: approximated with a warning), `exact` (left out with a warning) or `ignore` (no warnings: overlapping layer opacity dropped, even-odd fills kept as `fillType="evenOdd"`, diamond gradients left out), and the result lists `warnings` for what was changed or left out), or `fig`: the whole file as `.fig`, experimental (see Exporting `.fig` files below), or `webm`: the page's Motion timeline as a video (`motion.export`, see Motion as WebM video; one layer in `ids`, else the whole current page); `size` is `2x`, `512w` or `512h`; `quality` is the JPG quality, 1 to 100 (default 90), and the WebM's (default 80). The image covers what the layers paint (shadows towards their offset, strokes, unclipped children, a mask group's mask; hidden layers take no room; a slice is its area with everything under it, or only the frame or group it sits in while `contentsOnly` is on); `contentsOnly: false` also draws every other layer showing in that area, `includeBoundingBox` exports the layers' own boxes; SVG: `svgOutlineText: false` keeps `<text>`, `svgIdAttribute` writes unique ids from layer names, `svgSimplifyStroke: false` writes every stroke as an outline; png, jpg and webp: `colorProfile` is `sameAsFile` (default: the document's profile), `srgb` or `displayP3`, the pixels converted (out-of-gamut colors clip) and the file tagged for it (PNG: `sRGB` chunk, or ICC and `cICP` for Display P3; JPG: ICC profile; WebP: ICC profile for Display P3, none for sRGB) (SVG, XML and RGB PDF output are always sRGB; PDF with `cmyk` is DeviceCMYK). The same options go in export settings (`export.add` / `export.update`). PDF: frames one page each (sized in points), anything else together on one page; print options: `bleed` (points or a length like `"3mm"`, `"0.125in"`), crop and bleed marks, CMYK colour and `outputIntent` (see Exports below), also taken by `file.export`, `file.exportLayers`, `file.exportFramesPdf` and stored per export setting by `export.add` / `export.update`; `pdfQuality` is `low`, `medium` (default) or `high`: how much the PDF's images are compressed (opaque RGB images as JPEG, at full size or else with fewer pixels, only when that makes the file smaller; CMYK and transparent ones with fewer pixels, drawn at the same size; `high` keeps them as they are), with page size the same, and text and vectors too, except those a layer effect (such as a blur) draws into one image with a picture, compressed with it, also taken by `file.export` and stored per export setting (`file.exportFramesPdf` always keeps images as they are); `run_command` `file.exportFramesPdf {page?, path?}` writes every top-level frame of a page. Without `path`, images come back as MCP image content, SVG as text, XML as text followed by `{format, bytes, warnings}`. Layers' own export settings: `run_command` with `export.add` / `export.update {index, size?, suffix?, format?}` / `export.remove` and `file.exportLayers {ids?, dir?, assets?}` (every layer once per setting, named `<layer><suffix>.<format>`, a slash in a layer name making a folder; `assets: true` exports the Inspect tab's assets instead: icons as SVG, images as PNG; `layout: "flutter" | "ios" | "android"` exports the layers as PNGs in that app project's folders instead: `2.0x/` and `3.0x/` folders, an `.imageset` with `@2x`, `@3x` and `Contents.json`, or `drawable-mdpi` … `drawable-xxxhdpi`, names in lower snake case). |
@@ -954,6 +955,36 @@ a later step can use `{"$step": 0, "field": "ids/0"}` to target the first match.
 | `inspect_ui {}` | Tool, view and status (and panels, timings and the app's `windows` when attached). |
 | `wait_for_changes {after?, timeoutMs?, topics?, limit?}` | Wait for new comment events in the attached app; returns pending events at once, else waits up to `timeoutMs` (default 20 s, max 25 s). Pass the returned `cursor` back to keep watching. Through the window's agent folders only events of saved documents in folders the agent may read are returned (see [Comments](#comments)). Headless returns immediately. |
 | `agent_folders {}` | Where FigCraft opens and saves files for agents: `{read_folder, write_folder, confined, roots}`, the folders this session's file access is confined to (the window's answer while it is open, otherwise the headless session's); `null` for a direction it may not use, `confined: false` (and `roots: null`) for a window attached with `--attach` that has no roots. `roots` is `{read, write, allowedServers}`: every folder that may be read and written, as confinement applies them now. |
+
+### Editing a linked component
+
+`react_component` requires the active document's numeric ID from `inspect_document` and a linked
+frame's numeric ID on every call. Both automation read and write roots must include the managed
+Design copy. The tool accepts no paths and does not edit the original project.
+
+Start with `{"document":1,"frame":42,"op":"open"}` using your IDs. Poll `status` until `busy`
+is false and check `error` before proceeding. Repeat after each edit. Use the latest `revision`
+and the returned nodes' `id`, `component`, `label` and `text` to identify the target.
+
+- `editShared` takes `revision`, `node` (the node ID) and `component` (its name) to edit the shared component.
+- `setText` takes those same fields plus `text` (1–8192 UTF-8 bytes).
+- `setStyle` takes `revision`, `node`, `component`, `property` and a CSS string `value`. Select a layer
+  with `canStyle` and use `opacity`, `color`, `background-color`, `font-size`, `font-weight`, `border-radius` or `gap`.
+- `undo` takes `revision` and `component` when `canUndo` is true.
+- `close` takes `revision` to end editing. Close after finishing or undoing the edits.
+
+Use this with the attached macOS Studio build and its matching CLI. Open the copy's
+`Project.figcraft` in Studio and keep its page in front. In the window and CLI, scope the
+agent folders to that copy. Avoid granting access to the entire settings directory.
+A live repository, a disconnected preview, a locked frame or a read-only document cannot be used.
+
+The first status lists instances. After `editShared`, use the **new** list of definition nodes.
+A node with `canText` accepts a literal replacement. Runtime bindings stay in the source.
+A successful queue response only means the request was accepted. Check for `busy: false`,
+no error or conflict, `written: true`, and the intended content in the next status.
+Each saved edit changes the shared definition for all its uses. Use the component tool's
+`undo` once per edit before closing. The native layer history is separate.
+If a designer takes over in Studio, finish there before starting a new agent session.
 
 ### Design context
 

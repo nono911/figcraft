@@ -215,3 +215,52 @@ fn a_tool_call_naming_its_document_edits_that_file_and_not_the_one_in_front() {
     assert_eq!(e["isError"], true);
     assert_eq!(call(&mut s, "pointer", json!({"x": 0, "y": 0, "document": back}))["isError"], true, "pointer takes no `document`");
 }
+
+#[test]
+fn react_component_checks_targets_before_forwarding_as_agent() {
+    struct Echo;
+    impl Backend for Echo {
+        fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+            assert_eq!(method, "engine.execute");
+            Ok(params)
+        }
+        fn has_ui(&self) -> bool {
+            true
+        }
+        fn describe(&self) -> String {
+            "echo".into()
+        }
+    }
+    let mut s = Server::new(Box::new(Echo));
+    s.handle_line(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"Editor"}}}"#);
+    let edit = json!({"op":"setText","frame":7,"node":0,"component":"Chip","revision":"r1","text":"é".repeat(4096)});
+    let mut args = edit.clone();
+    args["document"] = json!(3);
+    let r = call(&mut s, "react_component", args.clone());
+    assert_eq!(r["isError"], false, "{r}");
+    let sent: Value = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(sent, json!({"agent":"Editor","command":"react.component","document":3,"params":edit}));
+
+    for key in ["document", "frame", "node", "component", "revision", "text"] {
+        let mut bad = args.clone();
+        bad.as_object_mut().unwrap().remove(key);
+        assert_eq!(call(&mut s, "react_component", bad)["isError"], true, "{key}");
+    }
+    for (key, value) in [
+        ("document", json!("3")),
+        ("document", json!(0)),
+        ("frame", json!(0)),
+        ("node", json!(-1)),
+        ("text", json!("")),
+        ("text", json!("é".repeat(4097))),
+        ("path", json!("other")),
+        ("op", json!("rewrite")),
+    ] {
+        let mut bad = args.clone();
+        bad[key] = value;
+        assert_eq!(call(&mut s, "react_component", bad)["isError"], true, "{key}");
+    }
+    let open = json!({"op":"open","document":3,"frame":7});
+    assert_eq!(call(&mut s, "react_component", open.clone())["isError"], false);
+    assert_eq!(call(&mut Server::headless(), "react_component", open)["isError"], true);
+}
