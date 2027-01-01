@@ -34,9 +34,93 @@ fn design(name: &str) -> bool {
     matches!(name, "src/components/index.tsx" | "src/components/shared.tsx" | "src/styles/tokens.css")
 }
 
+pub(super) const MIRROR: &str = ".figcraft-production/";
+pub(super) const MANIFEST: &str = ".figcraft-production/manifest.json";
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    version: u8,
+    boards: BTreeMap<String, String>,
+    #[serde(default)]
+    updates: Vec<serde_json::Map<String, serde_json::Value>>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProductionUpdate {
+    id: String,
+    component: String,
+    board: String,
+    ready: String,
+    field: (u32, String, String),
+    label: String,
+    design: String,
+    code: String,
+    reach: Vec<String>,
+}
+
+impl ProductionUpdate {
+    fn valid(&self, boards: &Index) -> bool {
+        let literal = |s: &str, max| !s.is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control);
+        let (index, kind, prop) = &self.field;
+        digest(&self.id)
+            && digest(&self.ready)
+            && self.component.len() <= 80
+            && self.component.starts_with(|c: char| c.is_ascii_uppercase())
+            && self.component.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            && *index <= 1_000_000
+            && !prop.is_empty()
+            && prop.len() <= 80
+            && match kind.as_str() {
+                "text" => prop.bytes().all(|c| c.is_ascii_digit()),
+                "style" => prop.bytes().all(|c| c.is_ascii_lowercase() || c == b'-'),
+                _ => false,
+            }
+            && literal(&self.label, 160)
+            && literal(&self.design, 500)
+            && literal(&self.code, 500)
+            && self.reach.len() <= boards.len()
+            && self.reach.contains(&self.board)
+            && self.reach.iter().all(|name| boards.contains_key(name))
+            && self.reach.iter().collect::<BTreeSet<_>>().len() == self.reach.len()
+    }
+}
+
+// Only publish the images referenced by this atomic manifest. In particular,
+// never enumerate a developer's production directory or its staging files.
+fn images(data: &[u8]) -> Result<Index> {
+    let manifest: Manifest = serde_json::from_slice(data).map_err(|_| "Invalid production manifest.")?;
+    if manifest.version != 1 || manifest.boards.len() > MAX_ENTRIES || manifest.updates.len() > 256 {
+        return Err("Invalid production manifest.".into());
+    }
+    let mut ids = BTreeSet::new();
+    for object in manifest.updates {
+        let update: ProductionUpdate = serde_json::from_value(serde_json::Value::Object(object)).map_err(|_| "Invalid production update.")?;
+        if !update.valid(&manifest.boards) || !ids.insert(update.id) {
+            return Err("Invalid production update.".into());
+        }
+    }
+    let mut images = Index::new();
+    for (board, hash) in manifest.boards {
+        if !leaf(&board) || !board.ends_with(".html") || !digest(&hash) {
+            return Err("Invalid production board or image.".into());
+        }
+        images.insert(format!("{MIRROR}{hash}.png"), hash);
+    }
+    Ok(images)
+}
+
+pub(super) fn mirror(index: &Index) -> impl Iterator<Item = (&String, &String)> {
+    index.iter().filter(|(name, _)| name.starts_with(MIRROR))
+}
+
 fn allowed(name: &str) -> bool {
     if name.len() > 512 {
         return false;
+    }
+    if let Some(file) = name.strip_prefix(MIRROR) {
+        return name == MANIFEST || file.strip_suffix(".png").is_some_and(digest);
     }
     if let Some(hash) = name.strip_prefix("@image/") {
         return digest(hash);
@@ -165,6 +249,14 @@ impl Store {
     }
     pub fn check(&self, index: &Index) -> Result<()> {
         validate(index)?;
+        let mut expected = Index::new();
+        if let Some(hash) = index.get(MANIFEST) {
+            expected = images(&read(&self.object(hash)?, 1 << 20)?)?;
+            expected.insert(MANIFEST.into(), hash.clone());
+        }
+        if mirror(index).ne(expected.iter()) {
+            return Err("Production images do not match the manifest.".into());
+        }
         let mut total = 0;
         for (name, hash) in index {
             let size = self.object(hash)?.metadata().map_err(err)?.len();
@@ -288,14 +380,30 @@ impl Scan {
         if marker.try_exists().map_err(err)? {
             collect(root, "", &mut paths)?;
         }
+        let manifest = safe(root, MANIFEST)?;
+        if manifest.try_exists().map_err(err)? {
+            let data = read(&manifest, 1 << 20)?;
+            let referenced = images(&data)?;
+            next.files.insert(MANIFEST.into(), store.put(&data)?);
+            paths.extend(referenced.into_keys());
+        }
         for name in paths {
             let path = safe(root, &name)?;
             let meta = path.metadata().map_err(err)?;
             let stamp = (meta.len(), meta.modified().map_err(err)?);
             let hash = match prior.filter(|s| s.stamps.get(&name) == Some(&stamp)).and_then(|s| s.files.get(&name)) {
                 Some(hash) => hash.clone(),
-                None => store.put(&read(&path, 16 << 20)?)?,
+                None => {
+                    let data = read(&path, 16 << 20)?;
+                    if name.starts_with(MIRROR) && !data.starts_with(b"\x89PNG\r\n\x1a\n") {
+                        return Err("Invalid production PNG.".into());
+                    }
+                    store.put(&data)?
+                }
             };
+            if name.starts_with(MIRROR) && name != format!("{MIRROR}{hash}.png") {
+                return Err("Invalid production PNG.".into());
+            }
             next.stamps.insert(name.clone(), stamp);
             next.files.insert(name, hash);
         }

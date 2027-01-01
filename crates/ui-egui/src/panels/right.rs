@@ -153,7 +153,8 @@ pub(crate) fn share_button(app: &mut FigApp, ui: &mut Ui, at: Rect) {
     let label = ui.painter().layout_no_wrap(tr("Share").to_string(), semibold(11.5), t.accent_on);
     let title =
         if crate::live::team_in_bar(app) { trf("Share · {status}", &[("status", &app.ui.offline.status_label())]) } else { tr("Share").to_owned() };
-    let resp = ui.interact(at, ui.scope_id().with("share"), Sense::click()).tip(title.clone());
+    let tip = if crate::live::team_in_bar(app) { title.as_str() } else { tr("Share: live session, export") };
+    let resp = ui.interact(at, ui.scope_id().with("share"), Sense::click()).tip(tip);
     a11y::menu_button(&resp, &title, a11y::menu_open(&resp));
     ui.painter().rect_filled(at, CornerRadius::same(6), if resp.hovered() { t.accent_hover } else { t.accent });
     ui.painter().rect_stroke(at, CornerRadius::same(6), egui::Stroke::new(1.0, t.accent_edge), egui::StrokeKind::Inside);

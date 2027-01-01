@@ -57,6 +57,14 @@ On the **Journal** page, double-click the headline in **Reading list** and type 
 3. Select **Ready for Dev** and save the document. To replace an approval after editing, select **Ready for Dev** again. Native changes can be reviewed with **Compare changes**. For a linked frame, **Copy approved folder path** in Developer Mode locates the frozen page and its editable source dependencies in `.figcraft-ready`. Keep the design folder together. Those files are local and do not constitute a standalone app.
 4. For live changes to a trusted repository, switch to **Developer Mode**, choose **File → Open live repository…** and confirm write access. Marking a design ready never writes to a repository, creates a commit or deploys the app.
 
+### Request a layer edit in Studio 0.29.3 for macOS
+
+Choose **Comment** and click a layer. Leave [**Send to Agents**](docs/agent-comment.md) off for a team discussion, or turn it on to request a draft edit. The agent can preview changes to a native layer or managed React component. Choose a provider and model in the **Agent** tab. Hover over **@Agents** to check which one will receive your next request.
+
+### Review design changes in Studio 0.29.3 for macOS
+
+The developer hosting a shared React design can connect local main in **Developer Mode → Review design changes**. The team can see read-only production references without a checkout. Studio alerts the developer when the same field changes on both sides. Open **Review conflict** and choose **Keep Design**, **Keep Code** or **Resolve manually** for supported visual values. When the developer keeps a supported production value, designers can choose **Update Design** or **Keep Draft** and undo that decision. Open **Notifications → Production updates** to see local history or update a kept draft directly. Click the component name to compare **Design** and **Production** side by side on the canvas, with linked pan and zoom and an overview of affected artboards across pages. **Show changes** marks changed text, styling, movement and other visible differences. Step between highlights to inspect each change. Review a frozen handoff, select visual edits and compare a separate worktree before explicitly creating a pull request. [Setup, safeguards and supported changes](docs/design-review.md)
+
 ### Edit linked components through MCP in Studio 0.29.1
 
 Use [`react_component`](docs/mcp.md#editing-a-linked-component) with the matching macOS Studio CLI to select a shared React component, edit literal text or visual styles, and undo individual changes. Studio writes to the shared definition in the active Design copy. All instances use that definition. Both Studio and the MCP client need access to the copy through their agent folders.

@@ -383,7 +383,9 @@ impl FigApp {
         #[cfg(target_os = "macos")]
         crate::code_preview::overview::advance(self, &ctx);
         #[cfg(target_os = "macos")]
-        if crate::code_preview::studio::show(self, ui) {
+        crate::code_preview::integration::advance(self, &ctx);
+        #[cfg(target_os = "macos")]
+        if crate::code_preview::integration::show_preview(self, ui) || crate::code_preview::studio::show(self, ui) {
             dialogs::show(self, &ctx);
             self.toast_ui(&ctx);
             shortcuts::clear_field_save_marker(&ctx);

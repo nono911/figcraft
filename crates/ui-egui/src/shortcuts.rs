@@ -197,6 +197,10 @@ pub(crate) fn handle_input(
         }
         return;
     }
+    #[cfg(target_os = "macos")]
+    if crate::agent_comment::shortcut(app, ctx) {
+        return;
+    }
     // The open variant preview keeps the editor's keys off the file behind it (its own open state:
     // egui's modal layer is last frame's, which would drop an Undo right after Insert).
     if crate::assets_panel::previewing(ctx) {

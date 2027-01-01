@@ -117,10 +117,22 @@ pub fn bell(app: &mut FigApp, ui: &mut Ui, t: &Tokens, center: egui::Pos2, size:
 fn list(app: &mut FigApp, ctx: &egui::Context, t: &Tokens, anchor: Rect) {
     let Some(mut pop) = app.ui.notices.pop.take() else { return };
     let at = pos2((anchor.max.x - WIDTH).max(8.0), anchor.max.y + 4.0);
+    #[cfg(target_os = "macos")]
+    let show_updates = crate::code_preview::integration::show_updates_link(app);
+    #[cfg(target_os = "macos")]
+    let mut review = false;
     let notices = &mut app.ui.notices;
     let mut clear = false;
     let mut copy = None;
     let close = pop.show(ctx, Open::At(at), Hold { rects: &[anchor], escape: false }, |ui| {
+        #[cfg(target_os = "macos")]
+        if show_updates {
+            review = crate::code_preview::integration::Action::Secondary.wide(ui, tr("Production updates")).clicked();
+            if notices.list.is_empty() {
+                return;
+            }
+            ui.separator();
+        }
         if notices.list.is_empty() {
             ui.label(egui::RichText::new(tr("No notifications")).color(t.text_secondary));
             return;
@@ -136,6 +148,13 @@ fn list(app: &mut FigApp, ctx: &egui::Context, t: &Tokens, anchor: Rect) {
         clear = widgets::button(ui, tr("Clear all"), false, true).clicked();
     });
     notices.pop = Some(pop);
+    #[cfg(target_os = "macos")]
+    if review {
+        app.ui.notices.set_open(false);
+        crate::code_preview::integration::open_updates(app);
+        ctx.request_repaint();
+        return;
+    }
     if let Some(text) = copy {
         // Through the app, which keeps an injected (control channel) click off the system clipboard.
         app.clipboard_set_text(&text);

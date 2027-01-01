@@ -132,7 +132,7 @@ fn difference(next: &Index, old: &Index) -> BTreeSet<String> {
     next.values().filter(|v| !known.contains(v)).cloned().collect()
 }
 
-fn serve(store: &Store, ledger: &mut Ledger, role: Role, p: Packet, payload: &[u8]) -> Result<Vec<u8>> {
+fn serve(store: &Store, ledger: &mut Ledger, role: Role, owner: bool, p: Packet, payload: &[u8]) -> Result<Vec<u8>> {
     let head = &ledger.head;
     let mut reply = Packet::new("ok", head.revision);
     reply.role = label(role).into();
@@ -163,7 +163,7 @@ fn serve(store: &Store, ledger: &mut Ledger, role: Role, p: Packet, payload: &[u
             reply.include(store, keys)?;
         }
         "push" => {
-            if role == Role::Viewer {
+            if role == Role::Viewer || (!owner && super::store::mirror(&p.files).ne(super::store::mirror(&head.files))) {
                 return Err("Access denied".into());
             }
             validate(&p.files)?;
@@ -312,7 +312,7 @@ pub(super) fn start(store: Store, addr: IpAddr, saved: Option<&[u8]>) -> Result<
     let lock = Mutex::new(state);
     // Presence is ephemeral. A large file transfer must not stall cursor updates.
     let owner = super::prepare_member(&store, None)?;
-    let access = Arc::new(Mutex::new(Grants::open(&store, owner)?));
+    let access = Arc::new(Mutex::new(Grants::open(&store, owner.clone())?));
     let peers = Arc::new(Mutex::new(Roster::new()));
     let commits = Arc::new(Mutex::new(()));
     let grants = access.clone();
@@ -352,7 +352,7 @@ pub(super) fn start(store: Store, addr: IpAddr, saved: Option<&[u8]>) -> Result<
             packet.admitted = packet.op == "poll" && acl.role(&id).is_none();
             let role = if packet.op == "poll" { acl.authorize(&id, invite, &packet.ticket, None)? } else { acl.role(&id).ok_or(super::REINVITE)? };
             drop(acl);
-            serve(&store, &mut head, role, packet, payload)
+            serve(&store, &mut head, role, id == owner, packet, payload)
                 .map_err(|reason| if reason == "Access denied" { reason } else { "The host could not verify or store this revision.".into() })
         }),
     )?;

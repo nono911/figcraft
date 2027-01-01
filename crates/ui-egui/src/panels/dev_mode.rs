@@ -791,6 +791,8 @@ pub fn status(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
         if doc.node(*id).is_some_and(|n| matches!(n.kind, figcraft_doc::NodeKind::Frame) && !n.dev_status.is_none()) {
             crate::code_preview::handoff_files(app, ui, *id);
         }
+        #[cfg(target_os = "macos")]
+        crate::code_preview::integration::entry(app, ui, *id);
         let changed = doc.node(*id).is_some_and(|n| n.has_dev_change());
         let ds = app.session.ds().ok();
         let focused = ds.and_then(figcraft_engine::DocState::focused) == Some(*id);

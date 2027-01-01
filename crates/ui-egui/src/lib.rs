@@ -25,6 +25,8 @@ pub mod chat;
 pub mod cjk;
 #[cfg(target_os = "macos")]
 mod code_preview;
+#[cfg(target_os = "macos")]
+mod agent_comment;
 mod combo_menu;
 pub mod control;
 #[cfg(not(target_arch = "wasm32"))]
@@ -807,6 +809,8 @@ pub struct UiState {
     pub notices: notices::Notices,
     #[cfg(target_os = "macos")]
     pub(crate) code_preview: code_preview::State,
+    #[cfg(target_os = "macos")]
+    pub(crate) agent_comment: agent_comment::State,
     pub present: Option<present::Presenter>,
     pub presents: Vec<present::PresentTab>,
     /// The tab shown last. It is on screen while `present` has a value.
@@ -1090,6 +1094,8 @@ impl Default for UiState {
             notices: notices::Notices::default(),
             #[cfg(target_os = "macos")]
             code_preview: code_preview::State::default(),
+            #[cfg(target_os = "macos")]
+            agent_comment: Default::default(),
             present: None,
             presents: Vec::new(),
             present_active: None,

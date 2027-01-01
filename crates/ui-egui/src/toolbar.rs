@@ -392,11 +392,16 @@ fn pill_scroll(ui: &Ui, rect: Rect, width: f32, groups: &[Group], rtl: bool) -> 
 /// flyout caret and, while open, its flyout above the pill. Where the next starts.
 fn group_cell(app: &mut FigApp, ui: &mut Ui, g: &Group, at: egui::Pos2, row: Row, t: &Tokens) -> f32 {
     let current = app.session.tool.tool;
+    #[cfg(target_os = "macos")]
+    let current = if app.ui.agent_comment.active() { ToolId::Comment } else { current };
     let in_group = g.tools.iter().any(|(tid, _)| *tid == current);
     let shown = if in_group { current } else { remembered(ui, g.key, g.tools.first().map(|x| x.0).unwrap_or(ToolId::Move)) };
     let icon = g.tools.iter().find(|(tid, _)| *tid == shown).map(|(_, i)| *i).unwrap_or(Icon::Move);
     let r = row.place(Rect::from_center_size(pos2(at.x + TOOL_CELL / 2.0, at.y), vec2(TOOL_CELL, TOOL_CELL)));
     let tip = format!("{}  {}", tr(shown.label()), pretty_shortcut(shown.shortcut()));
+    #[cfg(target_os = "macos")]
+    let tip =
+        if shown == ToolId::Comment && !crate::chat::developer_mode(app) { format!("{}   ·   {}  ⇧C", tip, tr("Send to Agents")) } else { tip };
     let resp = if g.stand {
         // The Pencil's lead shows its ink: its own colour, or both of the automatic one's.
         let point =
@@ -1042,6 +1047,8 @@ fn flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, anchor: Rect, bottom: f32) {
 /// Choose `tool` from the toolbar. Dev Mode only inspects: a tool that edits leaves it for the
 /// design.
 pub(crate) fn choose(app: &mut FigApp, tool: ToolId) {
+    #[cfg(target_os = "macos")]
+    crate::agent_comment::leave(app);
     if app.ui.right_tab == crate::RightTab::Inspect && !tool.works_in_dev_mode() {
         app.ui.right_tab = crate::RightTab::Design;
     }

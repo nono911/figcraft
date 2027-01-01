@@ -469,6 +469,177 @@ mod profiles {
         check_roles_and_restore(a, b, c, one, &production, &root);
     }
 
+    #[test]
+    fn production_three_profiles() {
+        let Some(fixture) = std::env::var_os("FIGCRAFT_GOAL28_PROJECT") else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let config = base.join("Dev");
+        let root = config.join("Designs/Original");
+        copy_tree(Path::new(&fixture), &root);
+        let mut app = app_at(&config, &root.join(ENTRY));
+        let doc = app.session.doc().unwrap();
+        let mut frames: Vec<_> = doc.nodes().filter(|n| n.plugin_data.contains_key("figcraft.codePreview")).map(|n| n.id).collect();
+        frames.sort();
+        assert_eq!(frames.len(), 485);
+        let edit = frames[0];
+        let ready = doc.nodes().find(|n| n.plugin_data.get("figcraft.codePreview").is_some_and(|s| s.contains("V2Desktop.dc.html"))).unwrap().id;
+        let merge = std::env::var("FIGCRAFT_GOAL282_MERGE").ok();
+        let mut repo = std::env::var_os("FIGCRAFT_GOAL28_REPO").map(PathBuf::from);
+        let git = |dir: &Path, args: &[&str]| {
+            assert!(std::process::Command::new("git").current_dir(dir).args(args).status().unwrap().success());
+        };
+        if merge.is_some() {
+            git(&base, &["clone", "--no-local", "--branch", "main", "--", repo.as_ref().unwrap().to_str().unwrap(), "checkout"]);
+            repo = Some(base.join("checkout"));
+        }
+        let request = |project: &Path, op: &str, key: &str, extra: serde_json::Value| {
+            use std::io::Write;
+            use std::process::{Command, Stdio};
+            let mut child = Command::new("python3")
+                .args(["-IB"])
+                .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("preview/integration.py"))
+                .current_dir("/")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut json = json!({"op":op,"root":project,"board":"V2Desktop.dc.html","ready":key});
+            if project == root.as_path() {
+                json["repo"] = json!(repo);
+                json["path"] = json!("src/components/shared.tsx");
+                json["component"] = json!("SharedPanel17");
+            }
+            json.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            child.stdin.take().unwrap().write_all(json.to_string().as_bytes()).unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert!(output.status.success());
+            let data: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert!(data["error"].is_null(), "{}", data["error"]);
+            data
+        };
+        let opening = new_team(&config, Some(root.clone()), doc, LOCAL).unwrap();
+        let guest = |name: &str, role| {
+            let cfg = base.join(name);
+            let copy = join(&cfg, opening.host.as_ref().unwrap().invite_for(role)).unwrap();
+            User::open(cfg, &copy.project.root)
+        };
+        let mut designer = guest("Designer", Role::Editor);
+        let mut pm = guest("PM", Role::Commenter);
+        let mut controller = Controller::default();
+        let uid = app.session.ds().unwrap().uid;
+        controller.attach(&mut app, opening).unwrap();
+        let mut dev = User { app, config, controller, uid, ctx: egui::Context::default() };
+        dev.round(false);
+        let linked = repo.is_some();
+        if linked {
+            request(&root, "link", "", json!({}));
+            assert_eq!(request(&root, "map", "", json!({}))["count"], 6);
+        } else {
+            publish_preview(&root, "V2Desktop.dc.html", &cover(&root));
+        }
+        let manifest = fs::read(root.join(".figcraft-production/manifest.json")).unwrap();
+        let images: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
+        let keys =
+            images["boards"].as_object().unwrap().values().map(|v| format!(".figcraft-production/{}.png", v.as_str().unwrap())).collect::<Vec<_>>();
+        let name = keys[0].clone();
+        let png = fs::read(root.join(&name)).unwrap();
+        dev.round(true);
+        for guest in [&mut designer, &mut pm] {
+            guest.round(false);
+            assert_eq!(fs::read(guest.root().join(".figcraft-production/manifest.json")).unwrap(), manifest);
+            for path in &keys {
+                assert_eq!(fs::read(guest.root().join(path)).unwrap(), fs::read(root.join(path)).unwrap());
+            }
+            assert!(!guest.root().join("link.json").exists());
+        }
+        assert!(pm.app.session.execute("node.set", &json!({"id":edit,"props":{"name":"blocked"}})).is_err());
+        drop(dev.active().host.take());
+        designer.edit(edit, json!({"name":"Designer change"}));
+        dev.edit(edit, json!({"name":"Dev change"}));
+        if linked && merge.is_none() {
+            let path = designer.root().join("src/components/shared.tsx");
+            let source = fs::read_to_string(&path).unwrap();
+            let (a, b) = source.split_once("/* @component SharedPanel17 */").unwrap();
+            fs::write(path, format!("{a}/* @component SharedPanel17 */{}", b.replacen("font-size: 24px", "font-size: 28px", 1))).unwrap();
+        }
+        figcraft_ui_egui::control::handle(&mut designer.app, &designer.ctx, "ui.codePreview", &json!({"op":"setHandoff","id":ready,"ready":true}))
+            .unwrap();
+        designer.app.session.execute("file.save", &json!({})).unwrap();
+        let hash = designer.doc().get(ready).unwrap().plugin_data["figcraft.readySource"].clone();
+        pm.app.session.execute("comment.add", &json!({"x":1,"y":2,"text":"Review production","author":"PM"})).unwrap();
+        pm.app.session.execute("file.save", &json!({})).unwrap();
+        designer.round(false);
+        assert_eq!(designer.team().status, "offline");
+        assert_eq!(fs::read(designer.root().join(&name)).unwrap(), png);
+        dev.active().host = Some(resume(&dev.team().project, LOCAL).unwrap());
+        dev.round(false);
+        designer.round(false);
+        assert_eq!(designer.team().status, "conflict");
+        for conflict in designer.team().review.conflicts.clone() {
+            designer.active().action(Action::Resolve(conflict.key, "mine".into())).unwrap();
+        }
+        designer.round(false);
+        pm.round(false);
+        dev.round(false);
+        designer.round(false);
+        for user in [&dev, &designer, &pm] {
+            assert_eq!(user.doc().get(edit).unwrap().name, "Designer change");
+            assert_eq!(user.doc().get(ready).unwrap().plugin_data["figcraft.readySource"], hash);
+            assert_eq!(image_hash(&fs::read(user.root().join(".figcraft-ready").join(&hash).join("handoff.json")).unwrap()), hash);
+            assert!(user.doc().comments.iter().any(|c| c.first.text == "Review production"));
+        }
+        if let Some(sha) = merge {
+            assert!(sha.len() == 40 && sha.bytes().all(|c| c.is_ascii_hexdigit()));
+            git(repo.as_ref().unwrap(), &["merge", "--ff-only", &sha]);
+            let report = request(&root, "review", &hash, json!({}));
+            let conflicts: Vec<_> = report["rows"].as_array().unwrap().iter().filter(|r| r["kind"] == "text" && r["conflict"] == true).collect();
+            assert_eq!(conflicts.len(), 1);
+            let conflict = conflicts[0];
+            request(&root, "resolve", &hash, json!({"token":report["token"],"decision":{"id":conflict["id"],"choice":"code"}}));
+            dev.round(false);
+            designer.round(false);
+            let manifest = fs::read(root.join(store::MANIFEST)).unwrap();
+            assert_eq!(fs::read(designer.root().join(store::MANIFEST)).unwrap(), manifest);
+            let published: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
+            let update = &published["updates"][0];
+            assert_eq!(update["ready"], hash);
+            for key in ["field", "code", "design"] {
+                assert!(update[key] == conflict[key]);
+            }
+            let path = "src/components/shared.tsx";
+            let original = fs::read(designer.root().join(path)).unwrap();
+            let mut previous = "pending";
+            for (choice, status) in [
+                ("keep", "kept"),
+                ("undo", "pending"),
+                ("update", "updated"),
+                ("undo", "pending"),
+                ("keep", "kept"),
+                ("update", "updated"),
+                ("undo", "kept"),
+                ("undo", "pending"),
+            ] {
+                let result = request(designer.root(), "draft_choice", &hash, json!({"id":update["id"],"choice":choice,"previous":previous}));
+                assert_eq!(result["status"], status);
+                previous = status;
+                let draft = fs::read(designer.root().join(path)).unwrap();
+                assert_eq!(draft != original, choice == "update");
+                designer.round(false);
+                dev.round(false);
+                assert!(fs::read(root.join(path)).unwrap() == draft);
+                assert_eq!(dev.doc().get(ready).unwrap().plugin_data["figcraft.readySource"], hash);
+            }
+            eprintln!("Verified Keep Code, guest draft choices and undo across profiles");
+        } else if linked {
+            let report = request(&root, "review", &hash, json!({}));
+            assert_eq!(report["reach"].as_array().unwrap().len(), 6);
+            assert!(report["rows"].as_array().unwrap().iter().any(|r| r["safe"] == true && r["design"] == "28px"));
+            eprintln!("Verified all six mapped renderings on two guests and read the Designer snapshot on Dev");
+        }
+        eprintln!("Verified 485 boards, auto-published preview, offline conflict resolution, Designer handoff and PM comment across three profiles");
+    }
+
     fn open_fixture(config: &Path, fixture: &Path) -> PathBuf {
         if std::env::var_os("FIGCRAFT_TEST_PROJECT").as_deref() == Some(fixture.as_os_str()) {
             let mut app = FigApp::new(Session::empty(), Box::new(NoServices));
@@ -1158,4 +1329,77 @@ fn saved_copy_can_enroll_after_missing_the_upgrade_while_offline() {
     assert!(legacy.state.invite == host.invite());
     let mut client = Remote { cancel: Default::default(), store: &legacy.store, invite: &legacy.state.invite, transferred: 0 };
     assert_eq!(client.fetch(&legacy.state.base).unwrap().1, "editor");
+}
+
+fn publish_preview(root: &Path, board: &str, data: &[u8]) -> String {
+    directory(&root.join(store::MIRROR)).unwrap();
+    let hash = image_hash(data);
+    let name = format!("{}{hash}.png", store::MIRROR);
+    write(&root.join(&name), data).unwrap();
+    let manifest = json!({"version":1,"boards":{(board):hash}});
+    write(&root.join(store::MANIFEST), manifest.to_string().as_bytes()).unwrap();
+    name
+}
+
+#[test]
+fn production_is_host_only_and_excludes_private_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let mut doc = Document::new("Design");
+    doc.create(doc.first_page().unwrap(), NodeKind::Frame, "Board", 0., 0., 100., 100.).unwrap();
+    let host = new_team(&base.join("dev"), None, &doc, LOCAL).unwrap();
+    let owner = &host.project;
+    let png = cover(&owner.root);
+    let name = publish_preview(&owner.root, "Board.html", &png);
+    let unrelated = format!("{}{}.png", store::MIRROR, image_hash(b"unrelated"));
+    fs::write(owner.root.join(&unrelated), b"unrelated").unwrap();
+    let scan = || Scan::capture(&owner.store, &owner.root, &doc, None, false);
+    let round = owner.sync(&doc, scan().unwrap(), Review::default(), None, &Default::default()).unwrap();
+    assert!(round.head.files.contains_key(&name));
+    let manifest = json!({"version":1, "boards":{"Board.html":image_hash(&png)}, "updates":[{
+        "id":image_hash(b"choice"), "board":"Board.html", "component":"Panel", "ready":image_hash(b"snapshot"),
+        "field":[0,"style","font-size"], "label":"Title", "design":"28px", "code":"24px", "reach":["Board.html"]
+    }]});
+    for role in [Role::Editor, Role::Commenter] {
+        let invite = host.host.as_ref().unwrap().invite_for(role);
+        let guest = join(&base.join(format!("{role:?}")), invite).unwrap().project;
+        assert_eq!(fs::read(guest.root.join(&name)).unwrap(), png);
+        let mut forged = round.head.files.clone();
+        forged.insert(store::MANIFEST.into(), guest.store.put(manifest.to_string().as_bytes()).unwrap());
+        assert!(!guest.root.join(&unrelated).exists());
+        let mut client = Remote { cancel: Default::default(), store: &guest.store, invite: &guest.state.invite, transferred: 0 };
+        assert_eq!(client.push(round.head.clone(), forged).err().unwrap(), "Access denied");
+        let mut deleted = round.head.files.clone();
+        deleted.retain(|k, _| !k.starts_with(store::MIRROR));
+        assert_eq!(client.push(round.head.clone(), deleted).err().unwrap(), "Access denied");
+        fs::remove_file(guest.root.join(store::MANIFEST)).unwrap();
+        fs::remove_file(guest.root.join(&name)).unwrap();
+        let local = Scan::capture(&guest.store, &guest.root, &doc, None, true).unwrap();
+        let restored = guest.sync(&doc, local, Review::default(), None, &Default::default()).unwrap();
+        assert_eq!(restored.head.files, round.head.files);
+        guest.install(&restored.before.files, &restored.head.files).unwrap();
+        assert_eq!(fs::read(guest.root.join(&name)).unwrap(), png);
+    }
+    fs::write(owner.root.join(store::MANIFEST), manifest.to_string()).unwrap();
+    assert!(scan().is_ok());
+    for (key, value) in [
+        ("repo", json!("private")),
+        ("field", json!([0, "attribute", "href"])),
+        ("code", json!("x".repeat(501))),
+        ("ready", json!("../snapshot")),
+        ("reach", json!(["Board.html", "Unknown.html"])),
+        ("component", json!("../Panel")),
+    ] {
+        let mut invalid = manifest.clone();
+        invalid["updates"][0][key] = value;
+        fs::write(owner.root.join(store::MANIFEST), invalid.to_string()).unwrap();
+        assert!(scan().is_err(), "{key}");
+    }
+    fs::write(owner.root.join(store::MANIFEST), manifest.to_string()).unwrap();
+    fs::write(owner.root.join(&name), b"invalid").unwrap();
+    assert!(scan().is_err());
+    publish_preview(&owner.root, "../Private.html", &png);
+    assert!(scan().is_err());
+    fs::write(owner.root.join(store::MANIFEST), br#"{"version":1,"boards":{},"repo":"private"}"#).unwrap();
+    assert!(scan().is_err());
 }

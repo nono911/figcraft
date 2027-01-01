@@ -68,6 +68,8 @@ fn status_menu(app: &mut FigApp, ui: &mut Ui, ids: &[NodeId], doc: &Document) {
                 ui.close();
             }
         }
+        #[cfg(target_os = "macos")]
+        crate::code_preview::integration::production_entry(app, ui, id);
         return;
     }
     let current = common(doc, ids, |n| n.dev_status);

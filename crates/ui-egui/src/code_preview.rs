@@ -3,6 +3,7 @@
 mod covers;
 mod duplicate;
 mod handoff;
+pub(crate) mod integration;
 mod workspace;
 pub(crate) use handoff::{handoff_files, set_handoff};
 mod designer;
@@ -26,6 +27,7 @@ use worker::Worker;
 
 #[derive(Default)]
 pub(crate) struct State {
+    integration: integration::State,
     checked_document: Option<(u64, Option<String>)>,
     sources: Sources,
     overviews: HashMap<u64, overview::Overview>,
@@ -71,7 +73,7 @@ impl FigApp {
 
 impl State {
     pub(crate) fn editing_team_source(&self) -> bool {
-        self.editor.is_some()
+        self.editor.is_some() || self.integration.editing_draft()
     }
     pub fn leave(&mut self) {
         self.active = None;
@@ -575,6 +577,31 @@ pub fn control(app: &mut FigApp, ctx: &Context, params: &Value) -> Result<Value,
         }
         _ => Err("Unsupported preview operation".into()),
     }
+}
+
+/// The desktop tool only edits a locally managed Design copy, never the
+/// editor's linked checkout, a reference image or a file-selected path.
+pub(crate) fn comment_source(app: &FigApp, id: figcraft_doc::NodeId) -> Option<(PathBuf, String)> {
+    let ds = app.session.ds().ok()?;
+    let n = ds.doc.node(id)?;
+    if n.parent != Some(ds.page) || n.locked || !n.visible || n.plugin_data.contains_key("figcraft.designCopy") {
+        return None;
+    }
+    let sources = &app.ui.code_preview.sources;
+    let root = sources.managed(ds)?;
+    let board = Active::new(n.plugin_data.get("figcraft.codePreview")?);
+    if sources.get(ds, &board.source)?.as_path() != root || !verified(root, &board.source) {
+        return None;
+    }
+    workspace::writable_existing(root).ok()?;
+    Some((root.to_owned(), board.file))
+}
+
+pub(crate) fn comment_process(plan: bool) -> Result<std::process::Command, String> {
+    let name = if plan { "agent_comment_plan.py" } else { "agent_comment.py" };
+    let mut command = std::process::Command::new(worker::python());
+    command.arg("-I").arg("-B").arg(worker::helper()?.with_file_name(name));
+    Ok(command)
 }
 
 #[cfg(test)]

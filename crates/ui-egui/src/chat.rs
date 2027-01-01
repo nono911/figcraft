@@ -4363,16 +4363,27 @@ fn take_dropped_images(app: &mut FigApp, ctx: &egui::Context, panel: egui::Rect)
     }
 }
 
-/// Open the Agent tab with the selection attached and the composer ready; with `prompt`, send it
-/// (or queue it behind a running request). The canvas's context menu and ⌘⇧M come here.
-pub fn ask(app: &mut FigApp, prompt: Option<&str>) {
-    let ctx = app.ui_context.clone();
+fn open_agent_tab(app: &mut FigApp) {
     let path = app.services.agent_config_path();
     app.chat.ensure_loaded(path);
     app.ui.versions = Default::default();
     app.ui.left_tab = crate::LeftTab::Agent;
     app.ui.open_left_panel();
     app.chat.remember_tab(true);
+}
+
+/// Open the same connection settings as the Agent tab. Never submit the draft here.
+#[cfg(target_os = "macos")]
+pub(crate) fn comment_connections(app: &mut FigApp, ctx: &egui::Context) {
+    open_agent_tab(app);
+    dispatch(app, ctx, Some(Action::OpenSettings));
+}
+
+/// Open the Agent tab with the selection attached and the composer ready; with `prompt`, send it
+/// (or queue it behind a running request). The canvas's context menu and ⌘⇧M come here.
+pub fn ask(app: &mut FigApp, prompt: Option<&str>) {
+    let ctx = app.ui_context.clone();
+    open_agent_tab(app);
     app.chat.settings_open = false;
     app.chat.excluded.clear();
     refresh_selection(app);

@@ -1,6 +1,6 @@
 //! A team's acknowledged base is private to this device. Resolving an edit
 //! requires the exact local and remote versions that were shown to the user.
-use super::store::{DOCUMENT, ENTRY, Index, Scan, Store, directory, read, safe, write};
+use super::store::{DOCUMENT, ENTRY, Index, MANIFEST, MIRROR, Scan, Store, directory, mirror, read, safe, write};
 use super::wire::{Head, Remote};
 use super::{Result, err, text};
 use figcraft_doc::Document;
@@ -178,6 +178,9 @@ impl Project {
                 return Err("Unknown saved version.".into());
             }
             let mut files: Index = self.store.load(&format!("{id}.json"))?;
+            // Restoring design history must not roll production back.
+            files.retain(|name, _| !name.starts_with(MIRROR));
+            files.extend(mirror(&scan.files).map(|(k, v)| (k.clone(), v.clone())));
             // Approvals are append-only, including when an old version returns.
             files.extend(scan.files.iter().filter(|(p, _)| p.starts_with(".figcraft-ready/")).map(|(p, h)| (p.clone(), h.clone())));
             let restored = self.store.document(&files)?;
@@ -196,15 +199,22 @@ impl Project {
         let mut remote = Remote { cancel: cancel.clone(), store: &self.store, invite: &self.state.invite, transferred: 0 };
         let (team, role) = remote.fetch(base)?;
         let base = self.recover_base(&mut remote, &team)?;
+        // Treat a guest mirror as a cache, even if a local tool edited it.
+        // Keep the real scan for installation's concurrent edit check.
+        let mut mine = scan.files.clone();
+        if !self.state.host {
+            mine.retain(|name, _| !name.starts_with(MIRROR));
+            mine.extend(mirror(&base.files).map(|(k, v)| (k.clone(), v.clone())));
+        }
         // Don't publish an old offline edit under newly restricted access.
         // finish() checkpoints it before applying the authorized team version.
-        if (self.state.rejoining || role != "editor") && scan.files != base.files && scan.files != team.files {
+        if (self.state.rejoining || role != "editor") && mine != base.files && mine != team.files {
             let allowed = if !self.state.rejoining && role == "commenter" {
                 let mut expected = (*self.store.document(&base.files)?).clone();
                 expected.comments.clone_from(&doc.comments);
                 let mut check = base.files.clone();
                 self.store.capture_doc(&expected, &mut check)?;
-                check == scan.files
+                check == mine
             } else {
                 false
             };
@@ -228,7 +238,7 @@ impl Project {
             review = Review { revision: team.revision, local, ..Review::default() };
         }
         review.conflicts.clear();
-        let files = reconcile(&self.store, &base.files, &scan.files, &team.files, doc, &mut review)?;
+        let files = reconcile(&self.store, &base.files, &mine, &team.files, doc, &mut review)?;
         if !review.conflicts.is_empty() {
             return Ok(Round {
                 role,
@@ -293,6 +303,10 @@ impl Project {
         for name in changed {
             let path = safe(&self.root, name)?;
             let current = if path.try_exists().map_err(err)? { Some(image_hash(&read(&path, 16 << 20)?)) } else { None };
+            // A previous interrupted install may have already staged this PNG.
+            if name.starts_with(MIRROR) && name != MANIFEST && current.as_ref() == to.get(name) {
+                continue;
+            }
             if current.as_ref() != from.get(name) {
                 return Err("Retry: local source changed during sync.".into());
             }
@@ -305,6 +319,18 @@ impl Project {
             }
             writes.push((path, current, new));
         }
+        // Make all new PNGs available before switching the manifest, and
+        // only then retire the old images. Rollback uses the reverse order.
+        let manifest = self.root.join(MANIFEST);
+        writes.sort_by_key(|(path, _, next)| {
+            if path == &manifest {
+                1
+            } else if next.is_none() {
+                2
+            } else {
+                0
+            }
+        });
         for (i, (path, _, next)) in writes.iter().enumerate() {
             if let Err(error) = replace(path, next.as_deref()) {
                 for (file, key, prior) in writes[..i].iter().rev() {

@@ -313,7 +313,7 @@ pub(crate) fn repository_allowed(app: &FigApp) -> bool {
 }
 
 fn require_repository_mode(app: &FigApp) -> Result<(), String> {
-    if repository_allowed(app) { Ok(()) } else { Err(tr("Switch to Dev Mode in an editor window to edit a live repository.").to_owned()) }
+    if repository_allowed(app) { Ok(()) } else { Err(tr("Switch to Developer Mode in an editor window to edit a live repository.").to_owned()) }
 }
 
 /// Opening a repository never executes code from a document or an arbitrary control-channel path.
@@ -348,7 +348,7 @@ pub(crate) fn confirm_repository(app: &mut FigApp, ctx: &Context) {
     let Some(root) = app.ui.code_preview.trust_repository.as_ref() else { return };
     let response = egui::Modal::new(egui::Id::unique("trust_live_repository")).show(ctx, |ui| {
         ui.set_width((ctx.content_rect().width() - 32.0).clamp(0.0, 460.0));
-        ui.heading(tr("Allow direct source edits in Dev Mode?"));
+        ui.heading(tr("Allow direct source edits in Developer Mode?"));
         ui.label(root.display().to_string());
         ui.label(tr("FigCraft will run the repository’s development server, which executes local project code with your user permissions. Applied design edits write directly to real source files."));
         ui.label(tr("Only open a repository whose code and dependencies you trust."));
@@ -690,7 +690,7 @@ pub(super) fn control(app: &mut FigApp, ctx: &Context, op: &str, p: &Value) -> R
     }
     if app.ui.code_preview.editor.as_ref().is_some_and(Session::repository) && !repository_allowed(app) {
         app.ui.code_preview.editor = None;
-        return Err("Live repository closed outside Dev Mode".into());
+        return Err("Live repository closed outside Developer Mode".into());
     }
     if app.ui.code_preview.editor.as_ref().is_some_and(|s| !s.valid(app)) {
         return Err("The active designer belongs to a different document.".into());
@@ -882,9 +882,9 @@ fn live_repository_requires_dev_mode_and_explicit_write_through() {
     };
     assert!(!visible(app));
     let request = json!({"op":"repoOpen","writeThrough":true});
-    assert!(control(app, &ui.ctx, "repoOpen", &request).unwrap_err().contains("Dev Mode"));
+    assert!(control(app, &ui.ctx, "repoOpen", &request).unwrap_err().contains("Developer Mode"));
     app.ui.right_tab = crate::RightTab::Inspect;
-    assert!(control(app, &ui.ctx, "repoOpen", &request).unwrap_err().contains("Dev Mode"));
+    assert!(control(app, &ui.ctx, "repoOpen", &request).unwrap_err().contains("Developer Mode"));
     app.session.tool.dev_mode = true;
     assert!(visible(app));
     for p in [json!({"op":"repoOpen"}), json!({"op":"repoOpen","writeThrough":false}), json!({"op":"repoOpen","writeThrough":true,"root":"."})] {
@@ -894,5 +894,5 @@ fn live_repository_requires_dev_mode_and_explicit_write_through() {
     app.ui.right_tab = crate::RightTab::Design;
     confirm_repository(app, &ui.ctx);
     assert!(app.ui.code_preview.trust_repository.is_none());
-    assert!(begin_repository(app, &ui.ctx, Path::new("pending")).unwrap_err().contains("Dev Mode"));
+    assert!(begin_repository(app, &ui.ctx, Path::new("pending")).unwrap_err().contains("Developer Mode"));
 }

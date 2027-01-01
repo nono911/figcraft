@@ -1007,12 +1007,22 @@ fn draft_composer(app: &mut FigApp, ctx: &egui::Context, at: Pos2, bounds: Rect,
     let me = me(app);
     let mut pick = std::mem::take(&mut app.ui.comments.mention);
     let mut post = false;
+    #[cfg(target_os = "macos")]
+    let mut transferred = false;
     egui::Area::new(Id::unique("comment_draft")).order(egui::Order::Foreground).fixed_pos(popover_pos(at, bounds)).show(ctx, |ui| {
         popover_frame(&t).show(ui, |ui| {
             ui.set_width(POPOVER_W - 24.0);
             post = composer(ui, Id::unique("comment_draft_text"), &mut text, tr("Add a comment"), &people, &me, &mut pick, true);
+            #[cfg(target_os = "macos")]
+            if target.is_none() {
+                transferred = crate::agent_comment::team_option(app, ui, x, y, &text);
+            }
         });
     });
+    #[cfg(target_os = "macos")]
+    if transferred {
+        return;
+    }
     app.ui.comments.mention = pick;
     if post {
         let mut params = json!({"x": x, "y": y, "text": text.trim(), "anchor": true});

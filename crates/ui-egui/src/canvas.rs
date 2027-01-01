@@ -576,6 +576,11 @@ pub(crate) fn linked_page(app: &mut FigApp, ui: &mut Ui) {
     app.worker = Some(worker);
 }
 
+#[cfg(target_os = "macos")]
+mod review;
+#[cfg(target_os = "macos")]
+pub(crate) use review::review_page;
+
 fn show_page(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker, linked: bool) {
     let rect = ui.max_rect();
     let old_rect = std::mem::replace(&mut app.canvas.rect, rect);
@@ -655,7 +660,11 @@ fn show_page(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker, linked: bool) {
     // A label rename the press took the keyboard from commits first, not into a move it begins.
     crate::frame_labels::commit_released_rename(app, &ctx);
     // An embed's canvas ([`crate::view_only`]) is only looked around in.
-    let own_cursor = if linked {
+    #[cfg(target_os = "macos")]
+    let pointing = !linked && crate::agent_comment::capture(app);
+    #[cfg(not(target_os = "macos"))]
+    let pointing = false;
+    let own_cursor = if linked || pointing {
         false
     } else if app.ui.view_only.is_some() {
         input::navigate(app, ui, &resp);
@@ -768,6 +777,16 @@ fn show_page(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker, linked: bool) {
     }
     #[cfg(target_os = "macos")]
     crate::code_preview::sharp::draw(app, &painter, None);
+    #[cfg(target_os = "macos")]
+    if pointing {
+        input::linked_navigation(app, ui);
+        crate::agent_comment::show(app, ui, &resp);
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    if app.session.tool.tool == figcraft_engine::ToolId::Comment {
+        crate::agent_comment::guide(app, ui, &resp);
+    }
     drag_sprite::draw(app, &painter, ppp);
     crate::dev_mode::refresh_measurements(app);
     app.session.tool.labels = overlays(app, &painter, &t);
